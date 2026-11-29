@@ -85,13 +85,9 @@
     cmd: >
       helm upgrade --install argocd argo/argo-cd
       --namespace gitops
+      --version {{ argocd_version }}
+      --values {{ repo_dest }}/platform/gitops/argocd-values.yaml
       --values {{ repo_dest }}/platform/gitops/argocd-rbac-values.yaml
-      --set global.image.tag=v2.13.3
-      --set server.service.type=NodePort
-      --set server.service.nodePortHttp=30080
-      --set server.service.nodePortHttps=30443
-      --set dex.enabled=false
-      --set applicationSet.enabled=true
       --wait
       --timeout 5m
   changed_when: true
@@ -111,11 +107,11 @@
 #   This role APPLIES (bootstrap, irreducible - ArgoCD cannot exist before
 #   itself, and these are needed before any Application can be generated):
 #     - ArgoCD (helm), the gitops namespace, the AppProject
-#     - app-of-apps, app-of-platform
+#     - app-of-platform
 #     - cluster registration Secret (ApplicationSets filter on its labels)
 #
 #   ArgoCD OWNS (this role only WAITS for them to appear):
-#     - everything under platform/components/ : local-path-provisioner,
+#     - everything under platform/components/applicationsets/ : local-path-provisioner,
 #       clusterissuers, priority-classes, quotas, cert-manager, monitoring,
 #       logging, metrics-server, sealed-secrets
 #     - every workload instantiated by an Application
@@ -201,14 +197,6 @@
     cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/platform/components/project.yaml"
   register: project_result
   changed_when: "'created' in project_result.stdout or 'configured' in project_result.stdout"
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-
-- name: Apply app-of-apps
-  ansible.builtin.command:
-    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/bootstrap/gitops/argocd/app-of-apps.yaml"
-  register: appofapps_result
-  changed_when: "'created' in appofapps_result.stdout or 'configured' in appofapps_result.stdout"
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -585,7 +573,8 @@
     loop_var: app_entry
   when: >
     applications is defined and applications | length > 0 and
-    (app_entry.environments is not defined or target_environment in app_entry.environments)
+    (app_entry.environments is not defined or target_environment in app_entry.environments) and
+    (repair_app is not defined or repair_app | length == 0 or app_entry.name == repair_app)
 
 - name: Wait for cert-manager ClusterIssuer CRD to be Established
   ansible.builtin.command:
@@ -666,63 +655,32 @@
   changed_when: "'created' in grafana_admin_create.stdout"
   when: grafana_admin_overlay
 
-# =============================================================================
-# FINAL GATE - Convergence check (STRICT)
-# The playbook only reports success when EVERY ArgoCD Application in the
-# gitops namespace is Synced AND Healthy. Any app still converging, out of
-# sync, or degraded fails the run with a report of the stuck Applications.
-#
-# Exclusions:
-#   - app-of-apps / app-of-platform are the umbrella Applications; their
-#     health is derived from the ApplicationSets they manage and does not
-#     reflect the state of the generated child Applications.
-#
-# Fail-fast: before entering the retry loop we check for ComparisonError /
-# SyncError conditions (see tasks/check-app-hard-errors.yml). Those never
-# converge, so retrying them just burns the whole budget before reporting a
-# sync.status of Unknown with no hint about the cause.
-# =============================================================================
+- name: Resolve verification profile
+  ansible.builtin.set_fact:
+    verification_profile: "{{ 'local-lab' if target_environment == 'dev-local' else 'onprem-local' }}"
+    verification_timeout: "{{ (deployment_gate_retries | int) * (deployment_gate_delay | int) }}"
 
-- name: Final gate - detect unrecoverable errors (fail fast)
-  ansible.builtin.include_tasks: check-app-hard-errors.yml
-  vars:
-    app_selector: ""
-    check_label: "Final gate"
-
-- name: Final gate - wait for all Applications to be Synced and Healthy
-  ansible.builtin.command:
-    cmd: >
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
-      get applications -n gitops -o json
-  register: final_gate
-  until: >-
-    {{ ((final_gate.stdout | default('{}') | from_json).get('items', [])
-       | rejectattr('metadata.name', 'in', ['app-of-apps', 'app-of-platform'])
-       | selectattr('status.sync.status', 'ne', 'Synced') | list | length == 0)
-       and
-       ((final_gate.stdout | default('{}') | from_json).get('items', [])
-       | rejectattr('metadata.name', 'in', ['app-of-apps', 'app-of-platform'])
-       | selectattr('status.health.status', 'ne', 'Healthy') | list | length == 0) }}
-  retries: "{{ deployment_gate_retries }}"
-  delay: "{{ deployment_gate_delay }}"
+- name: Repair - hard refresh ArgoCD objects
+  ansible.builtin.shell: |
+    set -e
+    for app in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applications -n gitops -o name); do
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} annotate "$app" -n gitops argocd.argoproj.io/refresh=hard --overwrite || true
+    done
+    for appset in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applicationsets -n gitops -o name); do
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} annotate "$appset" -n gitops argocd.argoproj.io/refresh=hard --overwrite || true
+    done
   changed_when: false
+  when: repair_hard_refresh | default(false) | bool
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
-- name: Final gate - report Applications still not converged
-  ansible.builtin.fail:
-    msg: >-
-      NOT_CONVERGED - the following Applications are not yet Synced and Healthy:
-      {%- set data = (final_gate.stdout | default('{}')) | from_json -%}
-      {%- for item in data.get('items', []) if
-         (item.metadata.name not in ['app-of-apps', 'app-of-platform'])
-         and (item.status.sync.status != 'Synced' or item.status.health.status != 'Healthy') %}
-      {{ item.metadata.name }} (sync={{ item.status.sync.status }}, health={{ item.status.health.status }})
-      {%- if not loop.last %}; {% endif %}{%- endfor %}.
-  when:
-    - (final_gate.stdout | default('{}') | from_json).get('items', [])
-      | rejectattr('metadata.name', 'in', ['app-of-apps', 'app-of-platform'])
-      | selectattr('status.sync.status', 'ne', 'Synced') | list | length != 0
-      or (final_gate.stdout | default('{}') | from_json).get('items', [])
-      | rejectattr('metadata.name', 'in', ['app-of-apps', 'app-of-platform'])
-      | selectattr('status.health.status', 'ne', 'Healthy') | list | length != 0
+- name: Final gate - expected state convergence
+  ansible.builtin.command:
+    cmd: >
+      {{ repo_dest }}/tests/smoke/verify-deployment.sh
+      --profile {{ verification_profile }}
+      --timeout {{ verification_timeout }}
+      --interval {{ deployment_gate_delay }}
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml

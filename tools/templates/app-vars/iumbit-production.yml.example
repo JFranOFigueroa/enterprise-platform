@@ -1,0 +1,20 @@
+app_config:
+  name: iumbit
+  namespace: apps-production
+  valuesFile: values-production.yaml
+  repoPath: applications/iumbit
+  cluster_server: https://kubernetes.default.svc
+
+app_secrets:
+  postgresql.auth.postgresPassword: "REPLACE_WITH_POSTGRES_PASSWORD"
+  secrets.dbUsername: "REPLACE_WITH_DATABASE_USER"
+  secrets.dbPassword: "REPLACE_WITH_DATABASE_PASSWORD"
+  secrets.jwtSecretKey: "REPLACE_WITH_JWT_SECRET"
+  secrets.googleClientId: "REPLACE_WITH_GOOGLE_CLIENT_ID"
+  secrets.googleClientSecret: "REPLACE_WITH_GOOGLE_CLIENT_SECRET"
+  secrets.microsoftClientId: "REPLACE_WITH_MICROSOFT_CLIENT_ID"
+  secrets.microsoftTenantId: "REPLACE_WITH_MICROSOFT_TENANT_ID"
+  secrets.mailUsername: "REPLACE_WITH_MAIL_USERNAME"
+  secrets.mailPassword: "REPLACE_WITH_MAIL_PASSWORD"
+  secrets.vueAppGoogleClientId: "REPLACE_WITH_VUE_GOOGLE_CLIENT_ID"
+  secrets.vueAppMicrosoftClientId: "REPLACE_WITH_VUE_MICROSOFT_CLIENT_ID"

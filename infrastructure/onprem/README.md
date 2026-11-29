@@ -17,8 +17,7 @@ Use `cloud-init/user-data.yaml` when provisioning new servers.
 
 ### Option 3: Ansible (Recommended)
 ```bash
-cd automation/ansible
-./run-ansible.sh -i inventory/onprem/hosts.yml site.yml
+./automation/ansible/run-ansible.sh install --profile onprem-ssh
 ```
 
 ## Requirements

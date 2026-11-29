@@ -1,6 +1,6 @@
 # Enterprise Platform - App of Platform (Platform Components)
 # Manages ArgoCD Applications/ApplicationSets for platform infrastructure.
-# Watches: platform/components/
+# Watches: platform/components/applicationsets/
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -13,7 +13,7 @@ spec:
   source:
     repoURL: https://github.com/JFranOFigueroa/enterprise-platform.git
     targetRevision: main
-    path: platform/components
+    path: platform/components/applicationsets
     directory:
       recurse: true
   destination:

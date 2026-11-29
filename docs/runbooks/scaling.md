@@ -197,13 +197,13 @@ kubectl edit statefulset postgresql -n apps-dev
 
 #### Con Ansible
 ```bash
-cd automation/ansible
+# Agregar nodo al inventario multi-nodo
+# Editar automation/ansible/inventory/local-lab/hosts-multi.yml
 
-# Agregar nodo al inventario
-# Editar inventory/local-lab/hosts.yml
-
-# Ejecutar playbook de agentes
-./run-ansible.sh -i inventory/local-lab/hosts.yml 03-cluster.yml --tags rke2
+# Ejecutar playbook de agentes desde la raíz del repositorio
+./automation/ansible/run-ansible.sh 03-cluster.yml \
+  -i inventory/local-lab/hosts-multi.yml \
+  --extra-vars target_environment=dev-local --tags rke2
 ```
 
 #### Manualmente

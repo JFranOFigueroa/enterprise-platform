@@ -1,113 +1,113 @@
 # Enterprise Platform
 
-> Cloud-agnostic engineering platform for mission-critical enterprise Java applications.
+> Plataforma de ingeniería para aplicaciones empresariales críticas, operada con GitOps.
 
-## Vision
+**La plataforma es el producto. Las aplicaciones son consumidoras.**
 
-Build a platform capable of running enterprise applications with high availability, observability, automation, and scalability — independent of the underlying infrastructure.
+## Alcance soportado
 
-**The platform is the product. Applications are consumers.**
+Los perfiles soportados son:
 
-## Quick Start
+- `local-lab`: Vagrant single-node o multi-node.
+- `onprem-ssh`: cluster on-prem existente accesible por SSH.
+- `onprem-local`: Ansible y ArgoCD ejecutándose en el propio servidor.
 
-### Local Lab (Development) — Single Node
+El contenido cloud se conserva como referencia histórica. No forma parte del
+flujo soportado; ver [ADR-0008](ADR/ADR-0008-supported-scope.md).
+
+## Prerrequisitos
+
+- Git, Ansible, Helm y `kubectl` disponibles según el perfil.
+- Repositorio clonado.
+- Archivos `app_vars/<app>-<environment>.yml` aprovisionados fuera de Git.
+  Plantillas redactadas en [tools/templates/app-vars](tools/templates/app-vars/).
+  Se conservan como excepción documentada; ver
+  [ADR-0007](ADR/ADR-0007-canonical-flow.md).
+- Para producción, revisar la deuda de seguridad pendiente en
+  [docs/security-debt.md](docs/security-debt.md). No se rotan tokens en esta
+  intervención.
+
+## Flujo único
+
+Todos los comandos se ejecutan desde la raíz del repositorio:
 
 ```bash
-# 1. Create VM (master-01 only)
-cd infrastructure/local-lab/vagrant
-vagrant up
-
-# 2. Bootstrap platform
-cd automation/ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml
-
-# 3. Access ArgoCD UI
-# http://localhost:30080
+./automation/ansible/run-ansible.sh preflight  --profile local-lab
+./automation/ansible/run-ansible.sh install    --profile local-lab
+./automation/ansible/run-ansible.sh verify     --profile local-lab
 ```
 
-### Local Lab — Multi-Node (Optional Workers)
+Para recuperar aplicaciones eliminadas o desactivadas manualmente:
 
 ```bash
-# 1. Create VMs (master-01 + worker-01 + worker-02)
+./automation/ansible/run-ansible.sh repair --profile onprem-local
+```
+
+Perfiles disponibles:
+
+```text
+local-lab      → dev-local, hosts.yml / hosts-multi.yml con --workers
+onprem-ssh     → production, hosts.yml / hosts-workers.yml con --workers
+onprem-local   → production, hosts-local.yml
+```
+
+Ejemplo local multi-node:
+
+```bash
 cd infrastructure/local-lab/vagrant
 EP_WORKERS=true vagrant up
-
-# 2. Bootstrap platform
-cd automation/ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml --workers
-
-# 3. Access ArgoCD UI
-# http://localhost:30080
+cd -
+./automation/ansible/run-ansible.sh install --profile local-lab --workers
 ```
 
-### On-Premise
+Ejemplo on-prem en el propio servidor:
 
 ```bash
-# 1. Prepare servers
-cd infrastructure/onprem/scripts
-./prepare-server.sh
-
-# 2. Bootstrap platform
-cd automation/ansible
-./run-ansible.sh -i inventory/onprem/hosts.yml site.yml
+sudo ./infrastructure/onprem/scripts/prepare-local.sh
+./automation/ansible/run-ansible.sh install --profile onprem-local
 ```
 
-### Cloud (DigitalOcean/AWS)
+`verify` es la única compuerta de éxito. Comprueba que existen todas las
+applications esperadas, que están `Synced` y `Healthy`, y que no hay errores
+duros ni objetos en `Terminating`.
 
-```bash
-# 1. Provision infrastructure
-cd infrastructure/cloud/digitalocean  # or aws/
-terraform init && terraform apply
+## Estructura
 
-# 2. Bootstrap platform
-cd automation/ansible
-./run-ansible.sh -i inventory/cloud-digitalocean/hosts.yml site.yml
-```
-
-## Repository Structure
-
-```
+```text
 enterprise-platform/
-├── ADR/                    # Architecture Decision Records
-├── applications/           # Consumer applications (iumbit/)
-├── automation/             # Ansible playbooks, roles, inventories
-├── bootstrap/              # Platform bootstrap (GitOps)
-├── docs/                   # Documentation (architecture, runbooks)
-├── infrastructure/         # Cloud-agnostic infrastructure
-├── platform/               # Shared platform services
-├── tests/                  # Platform validation tests
-└── tools/                  # CLI tools and templates
+├── ADR/                    # Decisiones arquitectónicas
+├── applications/           # Charts consumidores de la plataforma
+├── automation/             # Único entrypoint operativo: run-ansible.sh
+├── bootstrap/              # ArgoCD app-of-platform
+├── docs/                   # Documentación activa, runbooks y deuda
+├── infrastructure/         # local-lab y on-prem
+├── platform/               # Componentes compartidos y ApplicationSets
+├── tests/                  # Gate de convergencia y contratos esperados
+└── tools/                  # Plantillas y utilidades de apoyo
 ```
 
-## Documentation
+## Documentación
 
-- [Context](docs/context.md) - Project overview and current status
-- [Code Reference](docs/code-reference.md) - Technical reference for all code
-- [Architecture](docs/architecture/) - Design documents and principles
-- [Platform Constitution](docs/architecture/platform-constitution.md) - 15 governing principles
-- [Runbooks](docs/runbooks/) - Operational guides
-- [Environments](docs/environments-architecture.md) - Environment management rules
+- [Contexto histórico](docs/context.md)
+- [Guía de despliegue](docs/deployment-guide.md)
+- [Constitución](docs/architecture/platform-constitution.md)
+- [Topología y propiedad](docs/architecture/platform-topology.md)
+- [Runbooks](docs/runbooks/)
+- [Deuda de seguridad](docs/security-debt.md)
 
-## Architecture Decisions
+## Decisiones arquitectónicas
 
-| ADR | Decision | Status |
+| ADR | Decisión | Estado |
 |-----|----------|--------|
-| [ADR-0001](ADR/ADR-0001-platform-is-product.md) | The Platform is the Product | Accepted |
-| [ADR-0002](ADR/ADR-0002-cloud-native.md) | Cloud Native Platform | Accepted |
-| [ADR-0003](ADR/ADR-0003-bootstrap-first.md) | Bootstrap First | Accepted |
-| [ADR-0004](ADR/ADR-0004-cloud-agnostic.md) | Cloud Agnostic | Accepted |
+| ADR-0001 | La plataforma es el producto | Accepted |
+| ADR-0002 | Cloud Native Platform | Accepted |
+| ADR-0003 | Bootstrap First | Accepted |
+| ADR-0004 | Cloud Agnostic | Accepted |
+| ADR-0005 | Aprovisionamiento multi-tenant mediante GitOps | Accepted |
+| ADR-0006 | Evolución a arquitectura de plataforma y productos | Proposed |
+| ADR-0007 | Flujo único: install, repair, verify | Accepted |
+| ADR-0008 | Alcance soportado: local-lab y on-prem | Accepted |
 
-## Stack
+## Licencia
 
-| Layer | Component | Purpose |
-|-------|-----------|---------|
-| Infrastructure | Vagrant / Terraform | Provisioning |
-| Platform | RKE2 | Kubernetes |
-| Platform | ArgoCD | GitOps |
-| Platform | Prometheus + Grafana | Monitoring |
-| Platform | Loki + Promtail | Logging |
-| Platform | cert-manager | TLS Certificates |
-
-## License
-
-Internal use only.
+Uso interno.

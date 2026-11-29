@@ -2,15 +2,16 @@
 
 ## Environment Inventories
 
-| Inventory | Environment | Provisioner | Command |
-|-----------|-------------|-------------|---------|
-| local-lab | Desarrollo local (single-node) | Vagrant + VMware | `./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml` |
-| local-lab (multi) | Desarrollo local (multi-node) | Vagrant + VMware | `./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml --workers` |
-| onprem | On-Premise (single-node) | Existing servers | `./run-ansible.sh -i inventory/onprem/hosts.yml site.yml` |
-| onprem (multi) | On-Premise (multi-node) | Existing servers | `./run-ansible.sh -i inventory/onprem/hosts.yml site.yml --workers` |
-| onprem (local) | On-Premise (localhost) | Same server | `./run-ansible.sh -i inventory/onprem/hosts-local.yml site.yml` |
-| cloud-digitalocean | DigitalOcean | Terraform | `./run-ansible.sh -i inventory/cloud-digitalocean/hosts.yml site.yml` |
-| cloud-aws | AWS EC2 | Terraform | `./run-ansible.sh -i inventory/cloud-aws/hosts.yml site.yml` |
+| Profile | Environment | Provisioner | Command |
+|---------|-------------|-------------|---------|
+| local-lab | Desarrollo local (single-node) | Vagrant + VMware | `./automation/ansible/run-ansible.sh install --profile local-lab` |
+| local-lab (multi) | Desarrollo local (multi-node) | Vagrant + VMware | `./automation/ansible/run-ansible.sh install --profile local-lab --workers` |
+| onprem-ssh | On-Premise (single-node) | Existing servers | `./automation/ansible/run-ansible.sh install --profile onprem-ssh` |
+| onprem-ssh (multi) | On-Premise (multi-node) | Existing servers | `./automation/ansible/run-ansible.sh install --profile onprem-ssh --workers` |
+| onprem-local | On-Premise (localhost) | Same server | `./automation/ansible/run-ansible.sh install --profile onprem-local` |
+
+Los inventarios cloud históricos no forman parte del flujo soportado. Ver
+[ADR-0008](../../../ADR/ADR-0008-supported-scope.md).
 
 ### Local Lab Inventories
 

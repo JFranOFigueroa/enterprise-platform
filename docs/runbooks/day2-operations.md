@@ -128,11 +128,11 @@ kubectl logs statefulset/postgresql -n apps-dev
 
 ### ArgoCD
 ```bash
-kubectl get applications -n argocd
-kubectl get applicationsets -n argocd
+kubectl get applications -n gitops
+kubectl get applicationsets -n gitops
 
 # Verificar sync
-kubectl get app -n argocd -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status
+kubectl get app -n gitops -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status
 ```
 
 ### cert-manager
@@ -411,7 +411,7 @@ kubectl get pods,svc,ingress -n apps-dev
 # Plataforma
 kubectl get pods -n platform-monitoring
 kubectl get pods -n cert-manager
-kubectl get pods -n argocd
+kubectl get pods -n gitops
 
 # Logs recientes
 kubectl logs -f deployment/mi-app-backend -n apps-dev --tail=100

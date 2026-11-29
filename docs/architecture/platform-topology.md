@@ -1,7 +1,7 @@
 # Enterprise Platform - Topology
 
 > Source of truth for namespace layout and ownership. Namespaces listed here are
-> extracted from `platform/components/*.yaml`, `platform/storage/*.yaml`,
+> extracted from `platform/components/applicationsets/*.yaml`, `platform/storage/*.yaml`,
 > `bootstrap/gitops/*` and `applications/<app>/app_vars/*.yml`.
 >
 > Note: there is **one** RKE2 cluster per environment deployment. The
@@ -14,7 +14,7 @@
 |-------|-------|-----------|
 | RKE2 install, OS, network, container runtime | Ansible | `rke2`, `common`, `ubuntu`, `containerd` roles |
 | ArgoCD install | Ansible (once) | `gitops` role |
-| AppProject, app-of-apps, cluster registration | Ansible (once) | `gitops` role |
+| AppProject, app-of-platform, cluster registration | Ansible (once) | `gitops` role |
 | Namespace `gitops` Application CRs | Ansible (once) | documented exception, see below |
 | `local-path-provisioner`, PriorityClasses, ClusterIssuers | **ArgoCD** | `ApplicationSet`, automated + selfHeal |
 | Helm releases (platform components) | **ArgoCD** | `ApplicationSet`, automated + selfHeal |
@@ -79,10 +79,10 @@ and produced duplicate, conflicting `IngressClass` objects.
 
 ## Bootstrap Order
 
-`run-ansible.sh` → `site.yml` → `03-cluster.yml` (RKE2 ready) → `04-gitops.yml`:
+`run-ansible.sh install --profile <profile>` → `site.yml` → `03-cluster.yml` (RKE2 ready) → `04-gitops.yml`:
 
 1. Install ArgoCD in `gitops`, wait `Synced` + `Healthy`.
-2. Apply AppProject, app-of-apps, cluster registration, app-of-platform.
+2. Apply AppProject, cluster registration, app-of-platform.
 3. Wait `app-of-platform` `Synced` + `Healthy`.
 4. Wait for ArgoCD-owned `local-path` StorageClass **and** the provisioner pod
    `Ready` (PVCs cannot bind until the provisioner is running).
@@ -94,19 +94,20 @@ and produced duplicate, conflicting `IngressClass` objects.
 Steps 4-6 are waits, not applies. They replace the `kubectl apply` calls that
 previously made Ansible the second writer for those objects.
 
-## Known Gap: app-of-apps Is Empty
+## Removed From Active Flow: app-of-apps
 
-`bootstrap/gitops/argocd/app-of-apps.yaml` watches
-`bootstrap/gitops/applications/` with `directory.recurse: true`, but that
-directory contains only a `.gitkeep`. It currently contributes nothing, and the
-platform is actually reached through `app-of-platform` (which watches
-`platform/components/`), which the `gitops` role applies directly.
+The old `app-of-apps` Application watched an empty
+`bootstrap/gitops/applications/` directory. It was archived under
+`docs/archive/legacy-gitops/` by ADR-0007 and is no longer applied by Ansible.
 
-Either populate `bootstrap/gitops/applications/` with the ArgoCD bootstrap
-`Application` manifests, or drop `app-of-apps` and have the role apply
-`app-of-platform` alone. Keeping an empty recursive generator in the path of
-every sync is a trap for the next operator: a file dropped there would be picked
-up by ArgoCD and applied without review or CI validation.
+`app-of-platform` is the only umbrella. It watches
+`platform/components/applicationsets/`, so `platform/components/project.yaml`
+has a single owner: Ansible. This removes the previous double-writer condition
+for the `AppProject`.
+
+If an existing cluster still has the legacy `app-of-apps` Application, remove it
+through the normal reviewed change process before applying this repository
+revision.
 
 ## Separation Principle
 

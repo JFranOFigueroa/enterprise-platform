@@ -26,13 +26,16 @@ Enterprise Platform soporta múltiples ambientes para el ciclo de vida de las ap
 
 | Variable | Descripción | Default | Fuente |
 |----------|-------------|---------|--------|
-| `target_environment` | Ambiente destino | `dev-local` | `run-ansible.sh` via `--extra-vars` |
-| `argocd_mode` | Modo ArgoCD | `local` | `playbooks/group_vars/all.yml` |
+| Perfil | Ambiente destino | Inventario |
+|--------|------------------|------------|
+| `local-lab` | `dev-local` | `inventory/local-lab/hosts.yml` |
+| `onprem-ssh` | `production` | `inventory/onprem/hosts.yml` |
+| `onprem-local` | `production` | `inventory/onprem/hosts-local.yml` |
 
 ```bash
-# Ejemplo: deploy en QA
-./run-ansible.sh -i inventory/cloud-aws/hosts.yml site.yml \
-  --extra-vars "target_environment=qa"
+# Ejemplos
+./automation/ansible/run-ansible.sh install --profile local-lab
+./automation/ansible/run-ansible.sh install --profile onprem-ssh --workers
 ```
 
 ## Reglas de Diferenciación
@@ -141,10 +144,10 @@ Los ResourceQuota y LimitRange se despliegan en `apps-production` para proteger 
      minReplicas: 2
    ```
 
-5. **Ejecutar Ansible** con el ambiente:
+5. **Ejecutar el flujo canónico** con el perfil correspondiente:
    ```bash
-   ./run-ansible.sh -i inventory/cloud-aws/hosts.yml site.yml \
-     --extra-vars "target_environment=qa"
+   ./automation/ansible/run-ansible.sh preflight --profile onprem-local
+   ./automation/ansible/run-ansible.sh install --profile onprem-local
    ```
 
 ### Convenciones
@@ -168,7 +171,7 @@ Los ResourceQuota y LimitRange se despliegan en `apps-production` para proteger 
 El `platform-apps.yaml` usa un matrix generator para desplegar componentes de plataforma a todos los clusters registrados. Cada componente tiene un `releaseName` explícito para nombres de servicios predecibles:
 
 ```yaml
-# platform/components/platform-apps.yaml
+# platform/components/applicationsets/platform-apps.yaml
 generators:
   - matrix:
       clusters:

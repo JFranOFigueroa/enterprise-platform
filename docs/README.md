@@ -6,7 +6,8 @@
 
 ```
 docs/
-├── context.md                          # Project context and current status
+├── context.md                          # Historical decision context
+├── security-debt.md                    # Known security debt (not rotated)
 ├── deployment-guide.md                 # Complete deployment instructions
 ├── code-reference.md                   # Technical reference for all code
 ├── cd-contract.md                      # CI/CD contract for application images
@@ -31,16 +32,19 @@ docs/
 │   ├── monitoring.md                   # Monitoring and alerts
 │   ├── urgent-fixes-checklist.md       # Urgent fix procedures
 │   └── tenant-provisioning.md          # TPS / multi-tenant operations (ADR-0005)
-└── archive/                            # Historical documents
-    └── OLD_Architecture/               # Legacy Docker Compose setup
+├── tests/                              # Expected-state contracts
+└── archive/                            # Historical documents, not supported
+    ├── OLD_Architecture/               # Legacy Docker Compose setup
+    ├── cloud/                          # Cloud Terraform and inventories
+    └── legacy-gitops/                  # Removed app-of-apps bootstrap
 ```
 
 ## Key Documents
 
 ### For New Team Members
-1. Start with [Context](context.md) to understand the project
-2. Read [Platform Constitution](architecture/platform-constitution.md) for governing principles
-3. Review [Platform Architecture](architecture/platform-architecture.md) for the vision
+1. Start with the root [README](../README.md) for the supported flow
+2. Read the [Deployment Guide](deployment-guide.md) to operate local-lab or on-prem
+3. Review [Platform Topology](architecture/platform-topology.md) for ownership boundaries
 
 ### For Platform Engineers
 1. [Deployment Guide](deployment-guide.md) - Complete deployment instructions
@@ -49,7 +53,7 @@ docs/
 4. [Architecture](architecture/) - Design decisions
 
 ### For Application Developers
-1. [Deployment Guide - Application Structure](deployment-guide.md#6-estructura-de-aplicaciones) - How to structure apps
+1. [Deployment Guide - Add an application](deployment-guide.md#6-agregar-una-aplicación) - How to structure apps
 2. [Environments Architecture](environments-architecture.md) - How environments work
 
 ## Architecture Decision Records
@@ -64,6 +68,8 @@ See [ADR/](../ADR/) for all architectural decisions:
 | ADR-0004 | Cloud Agnostic | Accepted |
 | ADR-0005 | Multi-tenant provisioning via GitOps (TPS + tenants repo) | Accepted |
 | ADR-0006 | Evolution to Platform & Products architecture | Proposed |
+| ADR-0007 | Canonical platform flow: install, repair, verify | Accepted |
+| ADR-0008 | Supported scope: local-lab and on-prem | Accepted |
 
 > Multi-tenant flow (ADR-0005): IUMI → Tenant Provisioning Service (TPS) → commit to `enterprise-platform-tenants` → Argo CD deploys per-tenant IUMBIT stacks. Source code of the TPS lives OUTSIDE this repo at `/home/pacs/TPS-BUILDS/tenant-provisioning-source/`; the chart here references the versioned image `nitesoftmx/tenant-provisioning`.
 

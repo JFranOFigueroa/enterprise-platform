@@ -33,7 +33,7 @@ IUMI SaaS ──POST /api/v1/tenants──► TPS (FastAPI)
 
 | Componente | Ubicación en repo | Notas |
 |------------|-------------------|-------|
-| ApplicationSet tenants | `platform/components/tenant-apps.yaml` | Genera `tenant-<slug>` por directorio `tenants/*` |
+| ApplicationSet tenants | `platform/components/applicationsets/tenant-apps.yaml` | Genera `tenant-<slug>` por directorio `tenants/*` |
 | SealedSecrets values | `platform/security/sealed-secrets-values.yaml` | Controller en ns `platform-sealed-secrets` |
 | Chart TPS | `applications/tenant-provisioning/` | Deployment + RBAC + ConfigMap + Secret (solo define el servicio) |
 | Código TPS | `/home/pacs/TPS-BUILDS/tenant-provisioning-source/` | FastAPI; build manual con `build.sh` → imagen `nitesoftmx/tenant-provisioning:<tag>` |
@@ -217,6 +217,6 @@ kubectl -n gitops patch app tenant-acme --type merge \
 
 - ADR-0005: `ADR/ADR-0005 – Arquitectura de Aprovisionamiento Automático Multi-Tenant mediante GitOps.md`
 - Template de values por tenant: `tools/templates/tenant-values.yaml.example`
-- ApplicationSet: `platform/components/tenant-apps.yaml`
+- ApplicationSet: `platform/components/applicationsets/tenant-apps.yaml`
 - Chart TPS: `applications/tenant-provisioning/`
 - Deployment model: `docs/context.md` (sección 7)

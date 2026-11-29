@@ -4,12 +4,10 @@
 # ADR-0002 declares the model: Git -> CI -> Registry -> GitOps -> K8s.
 # This workflow is the CI leg. It validates only; it never deploys.
 #
-# The job that matters most is `helm-render`. A values key that the chart schema
-# rejects (for example `priorityClassName` at the root of cert-manager v1.17.1)
-# does not fail locally, does not fail at `helm install`, and surfaces hours later
-# as an ArgoCD ComparisonError that leaves sync.status=Unknown while health stays
-# Healthy. Rendering every values combination here turns that class of failure
-# from a 45 minute cluster debugging session into a red pull request.
+# The job that matters most is `helm-render`. Rendering every values combination
+# catches invalid chart values before they become an ArgoCD ComparisonError in
+# the cluster. Charts that publish a values schema are validated by Helm during
+# rendering.
 
 name: validate
 
@@ -48,7 +46,7 @@ jobs:
       matrix:
         include:
           # --- Platform components (remote charts, version pinned in
-          #     platform/components/platform-apps.yaml) ------------------
+          #     platform/components/applicationsets/platform-apps.yaml) --
           - name: cert-manager/base
             chart: cert-manager
             version: v1.17.1
@@ -238,9 +236,8 @@ jobs:
           echo "chart:     $CHART ${VERSION:+(version $VERSION)}"
           echo "namespace: $NAMESPACE"
           echo "values:    $VALUES"
-          # This is the gate that matters: `helm template` evaluates the chart's
-          # values.schema.json, so a key the chart rejects fails here instead of
-          # becoming an ArgoCD ComparisonError hours later in the cluster.
+          # Rendering each combination catches invalid values before they become
+          # an ArgoCD ComparisonError in the cluster.
           helm template "$NAME" "$CHART" -n "$NAMESPACE" "${args[@]}" \
             > /tmp/rendered.yaml
           echo "rendered $(wc -l < /tmp/rendered.yaml) lines"
@@ -308,17 +305,71 @@ jobs:
             echo "::endgroup::"
           done
 
+  contract-check:
+    name: expected-state contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate contracts and active references
+        run: |
+          set -euo pipefail
+          for profile in local-lab onprem-ssh onprem-local; do
+            apps="tests/expected-applications/${profile}.apps"
+            sets="tests/expected-applications/${profile}.sets"
+            test -s "$apps"
+            test -s "$sets"
+            case "$profile" in
+              local-lab) env_name="dev-local" ;;
+              *) env_name="production" ;;
+            esac
+            while IFS= read -r app; do
+              case "$app" in
+                ''|'#'*|platform-*) continue ;;
+              esac
+              business_app="${app%-${env_name}}"
+              test -d "applications/${business_app}" || {
+                echo "contract references missing application: $business_app"
+                exit 1
+              }
+            done < "$apps"
+          done
+
+          for app in $(grep -E '^  - name:' automation/ansible/playbooks/group_vars/all.yml | awk '{print $3}'); do
+            grep -qx "${app}-production" tests/expected-applications/onprem-local.apps || {
+              echo "enabled application missing from production contract: ${app}-production"
+              exit 1
+            }
+          done
+
+          for appset in platform-apps platform-core platform-policies platform-quotas tenant-apps; do
+            grep -Rq "name: ${appset}" platform/components/applicationsets || {
+              echo "ApplicationSet missing from active path: $appset"
+              exit 1
+            }
+          done
+
+          grep -q 'path: platform/components/applicationsets' bootstrap/gitops/argocd/app-of-platform.yaml
+
+          if grep -R -n -E '\-n argocd|register_cluster|argocd_mode: managed|run-ansible\.sh -i ' \
+              README.md docs/deployment-guide.md docs/architecture docs/runbooks; then
+            echo "stale reference found in active documentation"
+            exit 1
+          fi
+
   shell-scripts:
     name: shellcheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Lint the bootstrap wrapper
+      - name: Lint all shell scripts
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck
-          shellcheck -S warning \
-            automation/ansible/run-ansible.sh \
-            tests/smoke/verify-deployment.sh
+          while IFS= read -r -d '' script; do
+            echo "::group::shellcheck $script"
+            shellcheck -S warning "$script"
+            echo "::endgroup::"
+          done < <(find . -type f -name '*.sh' -not -path './.git/*' -print0)

@@ -34,7 +34,7 @@ http://localhost:30080
 # Credenciales
 # Usuario: admin
 # Password: (ver en cluster)
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+kubectl -n gitops get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
 ```
 
 ### Servicios de Monitoring (Ingress)
@@ -82,5 +82,5 @@ kubectl logs -f deployment/mi-app-frontend -n apps-dev
 # Estado de plataforma
 kubectl get pods -n platform-monitoring
 kubectl get pods -n cert-manager
-kubectl get pods -n argocd
+kubectl get pods -n gitops
 ```

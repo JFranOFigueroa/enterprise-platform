@@ -69,7 +69,7 @@ APP_NAME="mi-app"
 kubectl get all,configmaps,secrets,ingress -n ${NAMESPACE} -o yaml > ${APP_NAME}_backup_$(date +%Y%m%d).yaml
 
 # Backup de ArgoCD
-kubectl get applications,applicationsets,appprojects -n argocd -o yaml > argocd_backup_$(date +%Y%m%d).yaml
+kubectl get applications,applicationsets,appprojects -n gitops -o yaml > argocd_backup_$(date +%Y%m%d).yaml
 
 # Backup de cert-manager
 kubectl get certificates,clusterissuers,issuers -A -o yaml > certmanager_backup_$(date +%Y%m%d).yaml
@@ -153,7 +153,7 @@ NAMESPACE="apps-dev"
 kubectl apply -f ${APP_NAME}_backup.yaml -n ${NAMESPACE}
 
 # Restore de ArgoCD
-kubectl apply -f argocd_backup.yaml -n argocd
+kubectl apply -f argocd_backup.yaml -n gitops
 
 # Restore de cert-manager
 kubectl apply -f certmanager_backup.yaml
@@ -183,8 +183,7 @@ helm upgrade cert-manager jetstack/cert-manager \
 #### Desde Backup
 ```bash
 # Aplicar Applications generadas por Ansible
-cd automation/ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml --tags gitops
+./automation/ansible/run-ansible.sh repair --profile local-lab
 ```
 
 ---
@@ -211,8 +210,7 @@ vagrant destroy -f
 vagrant up
 
 # 2. Ejecutar Ansible
-cd automation/ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml
+./automation/ansible/run-ansible.sh install --profile local-lab
 
 # 3. Restore de PostgreSQL (ajustar nombre y namespace)
 APP_NAME="mi-app"
@@ -240,7 +238,7 @@ curl http://localhost:8080
 kubectl exec -it postgresql-0 -n ${NAMESPACE} -- psql -U postgres ${DB_NAME} -c "SELECT COUNT(*) FROM auth.user;"
 
 # Verificar ArgoCD
-kubectl get app -n argocd
+kubectl get app -n gitops
 
 # Verificar logs
 kubectl logs -f deployment/${APP_NAME}-backend -n ${NAMESPACE}

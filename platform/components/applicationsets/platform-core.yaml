@@ -5,16 +5,9 @@
 #   - local-path-provisioner (default StorageClass)
 #   - cert-manager ClusterIssuers (selfsigned / letsencrypt-staging / -production)
 #
-# HYBRID MODEL (deterministic bootstrap):
-# Ansible still applies these EARLY and idempotently BEFORE app-of-platform so
-# the ordering guarantees hold (StorageClass before any PVC, CRDs before the
-# issuers). ArgoCD then owns them going forward: drift is self-healed and the
-# final convergence gate verifies they stay Synced+Healthy.
-#
-# Why not ArgoCD-only: moving storage/issuers out of the Ansible bootstrap
-# introduces a race (PVCs created before the provisioner pod is Running; CRDs
-# not established before ClusterIssuer is created). Keeping both is idempotent
-# because they reference the exact same manifests.
+# ArgoCD owns these resources. Ansible waits for the StorageClass, provisioner
+# pod, PriorityClass and ClusterIssuers before running the convergence gate.
+# Waiting on the provisioner pod avoids binding PVCs before its controller runs.
 # =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

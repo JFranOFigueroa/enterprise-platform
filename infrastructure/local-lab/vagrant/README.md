@@ -43,13 +43,14 @@ EP_WORKERS=true vagrant up    # Create all 3 VMs
 
 ## Ansible
 
+Desde la raíz del repositorio:
+
 ```bash
 # Single-node (default):
-cd automation/ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml
+./automation/ansible/run-ansible.sh install --profile local-lab
 
 # Multi-node (with workers):
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml --workers
+./automation/ansible/run-ansible.sh install --profile local-lab --workers
 ```
 
 ## Network

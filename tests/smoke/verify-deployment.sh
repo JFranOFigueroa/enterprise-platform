@@ -1,36 +1,31 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Enterprise Platform - Deployment Convergence Smoke Test
+# Enterprise Platform - single deployment convergence gate
 # =============================================================================
-# Verifies that EVERY ArgoCD Application in the gitops namespace is Synced and
-# Healthy. Used as the final gate of the deployment flow and as a standalone
-# post-deploy check.
-#
-# Exit codes:
-#   0 - all Applications Synced + Healthy
-#   1 - at least one Application did not converge within the timeout
-#
-# Excluded from the check:
-#   app-of-apps / app-of-platform (umbrella Applications whose health derives
-#   from the ApplicationSets they manage, not from the generated children).
-#
-# Usage:
-#   ./tests/smoke/verify-deployment.sh [--kubeconfig <path>] [--timeout <sec>] [--interval <sec>]
-#
-# Options:
-#   --kubeconfig <path>  Path to the kubeconfig (default: auto-detect)
-#   --timeout <sec>      Global timeout in seconds (default: 1800)
-#   --interval <sec>     Poll interval in seconds (default: 10)
+# Verifies that every expected ArgoCD Application and ApplicationSet exists, is
+# synchronized and is healthy. It also detects hard errors and stale objects.
 # =============================================================================
 
 set -euo pipefail
 
+PROFILE=""
+EXPECTED_APPS_FILE=""
+EXPECTED_SETS_FILE=""
 KUBECONFIG_PATH=""
 TIMEOUT=1800
 INTERVAL=10
+REPORT_ONLY=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --profile)
+            PROFILE="$2"
+            shift 2
+            ;;
+        --expected-file)
+            EXPECTED_APPS_FILE="$2"
+            shift 2
+            ;;
         --kubeconfig)
             KUBECONFIG_PATH="$2"
             shift 2
@@ -43,17 +38,35 @@ while [[ $# -gt 0 ]]; do
             INTERVAL="$2"
             shift 2
             ;;
+        --report-only)
+            REPORT_ONLY=true
+            shift
+            ;;
         *)
             echo "ERROR: unknown argument: $1" >&2
-            echo "Usage: $0 [--kubeconfig <path>] [--timeout <sec>] [--interval <sec>]" >&2
+            echo "Usage: $0 [--profile <name>] [--expected-file <path>] [--kubeconfig <path>] [--timeout <sec>] [--interval <sec>] [--report-only]" >&2
             exit 2
             ;;
     esac
 done
 
-# ---------------------------------------------------------------------------
-# Resolve kubectl
-# ---------------------------------------------------------------------------
+CONTRACT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../expected-applications" && pwd -P)"
+
+if [[ -n "$PROFILE" ]]; then
+    EXPECTED_APPS_FILE="${CONTRACT_DIR}/${PROFILE}.apps"
+    EXPECTED_SETS_FILE="${CONTRACT_DIR}/${PROFILE}.sets"
+elif [[ -n "$EXPECTED_APPS_FILE" && -z "$EXPECTED_SETS_FILE" ]]; then
+    EXPECTED_SETS_FILE="${EXPECTED_APPS_FILE%.apps}.sets"
+fi
+if [[ -z "$EXPECTED_APPS_FILE" ]]; then
+    echo "ERROR: --profile or --expected-file is required" >&2
+    exit 2
+fi
+if [[ ! -f "$EXPECTED_APPS_FILE" ]]; then
+    echo "ERROR: contract not found: ${EXPECTED_APPS_FILE}" >&2
+    exit 2
+fi
+
 KUBECTL=""
 for candidate in /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/kubectl /usr/bin/kubectl; do
     if [[ -x "$candidate" ]]; then
@@ -82,76 +95,199 @@ if ! "${KUBECTL}" "${KUBE_ARGS[@]}" get namespace gitops >/dev/null 2>&1; then
     exit 2
 fi
 
-# ---------------------------------------------------------------------------
-# Wait loop
-# ---------------------------------------------------------------------------
-START=$(date +%s)
-CONVERGED=0
+read_contract() {
+    local file="$1"
+    [[ -f "$file" ]] || return 0
+    while IFS= read -r entry || [[ -n "$entry" ]]; do
+        case "$entry" in
+            ''|'#'*) continue ;;
+        esac
+        echo "$entry"
+    done < "$file"
+}
 
-echo "[verify-deployment] Polling Applications in 'gitops' (timeout ${TIMEOUT}s, interval ${INTERVAL}s)..."
+EXPECTED_APPS=()
+while IFS= read -r entry; do
+    EXPECTED_APPS+=("$entry")
+done < <(read_contract "$EXPECTED_APPS_FILE")
 
-while true; do
-    NOW=$(date +%s)
-    ELAPSED=$((NOW - START))
-    if (( ELAPSED >= TIMEOUT )); then
-        break
-    fi
+EXPECTED_SETS=()
+while IFS= read -r entry; do
+    EXPECTED_SETS+=("$entry")
+done < <(read_contract "$EXPECTED_SETS_FILE")
 
-    # name|sync|health per Application (skip excluded umbrellas)
-    MAP=$(
-        "${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops \
-            -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"\n"}{end}'
-    )
+declare -A APP_SYNC APP_HEALTH APP_CONDITIONS APP_DELETION SET_CONDITIONS
 
-    STUCK=""
-    TOTAL=0
-    OK=0
-    while IFS='|' read -r name sync health; do
+collect_state() {
+    APP_SYNC=()
+    APP_HEALTH=()
+    APP_CONDITIONS=()
+    APP_DELETION=()
+    SET_CONDITIONS=()
+
+    local row name sync health deletion conditions
+    while IFS='|' read -r name sync health deletion conditions; do
         [[ -z "$name" ]] && continue
         case "$name" in
             app-of-apps|app-of-platform) continue ;;
         esac
-        TOTAL=$((TOTAL + 1))
-        if [[ "$sync" == "Synced" && "$health" == "Healthy" ]]; then
-            OK=$((OK + 1))
-        else
-            STUCK="${STUCK}${name} (sync=${sync:-?}, health=${health:-?})\n"
-        fi
-    done <<< "${MAP}"
+        APP_SYNC["$name"]="${sync:-Unknown}"
+        APP_HEALTH["$name"]="${health:-Unknown}"
+        APP_DELETION["$name"]="${deletion:-}"
+        APP_CONDITIONS["$name"]="${conditions:-}"
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' 2>/dev/null)
 
-    if [[ -n "$STUCK" ]]; then
-        echo -ne "[verify-deployment] ${ELAPSED}s: ${OK}/${TOTAL} converged\r"
-        sleep "$INTERVAL"
-        continue
+    while IFS='|' read -r name conditions; do
+        [[ -z "$name" ]] && continue
+        SET_CONDITIONS["$name"]="${conditions:-}"
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applicationsets -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{range .status.conditions[*]}{.type}{"="}{.status}{","}{end}{"\n"}{end}' 2>/dev/null)
+}
+
+evaluate_state() {
+    MISSING_APPS=()
+    UNHEALTHY_APPS=()
+    HARD_ERRORS=()
+    MISSING_SETS=()
+    FAILED_SETS=()
+
+    local name
+    for name in "${EXPECTED_APPS[@]}"; do
+        if [[ -z "${APP_SYNC[$name]:-}" ]]; then
+            MISSING_APPS+=("$name")
+            continue
+        fi
+        if [[ -n "${APP_DELETION[$name]:-}" ]]; then
+            HARD_ERRORS+=("$name is Terminating")
+        fi
+        case ",${APP_CONDITIONS[$name]:-}," in
+            *,ComparisonError,*|*,SyncError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+        esac
+        if [[ "${APP_SYNC[$name]}" != "Synced" || "${APP_HEALTH[$name]}" != "Healthy" ]]; then
+            UNHEALTHY_APPS+=("$name (sync=${APP_SYNC[$name]}, health=${APP_HEALTH[$name]})")
+        fi
+    done
+
+    for name in "${EXPECTED_SETS[@]}"; do
+        if [[ -z "${SET_CONDITIONS[$name]+present}" ]]; then
+            MISSING_SETS+=("$name")
+            continue
+        fi
+        case "${SET_CONDITIONS[$name]}" in
+            *Error=*) FAILED_SETS+=("$name (${SET_CONDITIONS[$name]})") ;;
+        esac
+    done
+
+    if [[ ${#EXPECTED_APPS[@]} -gt 0 ]]; then
+        local found
+        for name in "${!APP_SYNC[@]}"; do
+            found=false
+            for expected in "${EXPECTED_APPS[@]}"; do
+                [[ "$name" == "$expected" ]] && found=true && break
+            done
+            if [[ "$found" == "false" ]]; then
+                case ",${APP_CONDITIONS[$name]:-}," in
+                    *,ComparisonError,*|*,SyncError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+                esac
+            fi
+        done
+    fi
+}
+
+check_secret_prerequisites() {
+    SECRET_ERRORS=()
+    local app
+    for app in "${EXPECTED_APPS[@]}"; do
+        if [[ "$app" == "tenant-provisioning-production" ]]; then
+            local token
+            token="$("${KUBECTL}" "${KUBE_ARGS[@]}" get secret tenant-provisioning-secrets -n tenant-provisioning -o jsonpath='{.data.ARGOCD_TOKEN}' 2>/dev/null || true)"
+            if [[ -z "$token" ]]; then
+                SECRET_ERRORS+=("tenant-provisioning-secrets has no ARGOCD_TOKEN")
+            elif [[ "$(printf '%s' "$token" | base64 -d 2>/dev/null)" == "CHANGE_ME" ]]; then
+                SECRET_ERRORS+=("ARGOCD_TOKEN is still CHANGE_ME")
+            fi
+        fi
+        if [[ "$app" == platform-production-*kube-prometheus-stack ]]; then
+            if ! "${KUBECTL}" "${KUBE_ARGS[@]}" get secret grafana-admin -n platform-monitoring >/dev/null 2>&1; then
+                SECRET_ERRORS+=("grafana-admin secret is missing in platform-monitoring")
+            fi
+        fi
+    done
+}
+
+print_report() {
+    local name
+    echo "[verify-deployment] Application status:"
+    for name in "${EXPECTED_APPS[@]}"; do
+        printf "  %-58s sync=%-12s health=%-10s\n" "$name" "${APP_SYNC[$name]:-MISSING}" "${APP_HEALTH[$name]:-MISSING}"
+    done
+    if [[ ${#EXPECTED_SETS[@]} -gt 0 ]]; then
+        echo "[verify-deployment] ApplicationSet status:"
+        for name in "${EXPECTED_SETS[@]}"; do
+            if [[ -n "${SET_CONDITIONS[$name]+present}" ]]; then
+                printf "  %-58s %s\n" "$name" "${SET_CONDITIONS[$name]:-present}"
+            else
+                printf "  %-58s MISSING\n" "$name"
+            fi
+        done
+    fi
+}
+
+print_failures() {
+    local item
+    for item in "${MISSING_APPS[@]:-}" "${UNHEALTHY_APPS[@]:-}" "${MISSING_SETS[@]:-}" "${FAILED_SETS[@]:-}" "${SECRET_ERRORS[@]:-}" "${HARD_ERRORS[@]:-}"; do
+        [[ -z "$item" ]] && continue
+        echo "  - $item" >&2
+    done
+}
+
+is_converged() {
+    [[ ${#MISSING_APPS[@]} -eq 0 &&
+       ${#UNHEALTHY_APPS[@]} -eq 0 &&
+       ${#MISSING_SETS[@]} -eq 0 &&
+       ${#FAILED_SETS[@]} -eq 0 &&
+       ${#SECRET_ERRORS[@]} -eq 0 &&
+       ${#HARD_ERRORS[@]} -eq 0 ]]
+}
+
+START=$(date +%s)
+
+while true; do
+    collect_state
+    evaluate_state
+    check_secret_prerequisites
+
+    if [[ "$REPORT_ONLY" == "true" ]]; then
+        print_report
+        if is_converged; then
+            echo "[verify-deployment] STATUS: OK"
+        else
+            echo "[verify-deployment] STATUS: DEGRADED"
+            print_failures
+        fi
+        exit 0
     fi
 
-    CONVERGED=1
-    break
+    if is_converged; then
+        print_report
+        echo "[verify-deployment] OK: expected state is present, synchronized and healthy"
+        exit 0
+    fi
+
+    if [[ ${#HARD_ERRORS[@]} -gt 0 || ${#FAILED_SETS[@]} -gt 0 || ${#SECRET_ERRORS[@]} -gt 0 ]]; then
+        echo "[verify-deployment] FAIL: unrecoverable condition detected" >&2
+        print_failures
+        exit 1
+    fi
+
+    NOW=$(date +%s)
+    ELAPSED=$((NOW - START))
+    if (( ELAPSED >= TIMEOUT )); then
+        echo "[verify-deployment] FAIL: timeout (${TIMEOUT}s) expired" >&2
+        print_report
+        print_failures
+        exit 1
+    fi
+
+    echo "[verify-deployment] ${ELAPSED}s: waiting for expected state..."
+    sleep "$INTERVAL"
 done
-
-echo ""
-
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
-echo "[verify-deployment] Final Application status:"
-MAP=$(
-    "${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"\n"}{end}'
-)
-while IFS='|' read -r name sync health; do
-    [[ -z "$name" ]] && continue
-    printf "  %-55s sync=%-12s health=%-10s\n" "$name" "${sync:-?}" "${health:-?}"
-done <<< "${MAP}"
-
-if [[ "$CONVERGED" -eq 1 ]]; then
-    echo "[verify-deployment] OK: all Applications are Synced and Healthy"
-    exit 0
-fi
-
-echo "[verify-deployment] FAIL: timeout (${TIMEOUT}s) expired with Applications not converged" >&2
-if [[ -n "${STUCK:-}" ]]; then
-    echo "[verify-deployment] Not converged:" >&2
-    echo -e "$STUCK" >&2
-fi
-exit 1

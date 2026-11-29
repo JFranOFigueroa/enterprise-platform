@@ -1,0 +1,10 @@
+iumbit-dev-local
+platform-dev-local-cert-manager
+platform-dev-local-clusterissuers
+platform-dev-local-kube-prometheus-stack
+platform-dev-local-local-path-provisioner
+platform-dev-local-loki
+platform-dev-local-metrics-server
+platform-dev-local-policies
+platform-dev-local-promtail
+platform-dev-local-sealed-secrets

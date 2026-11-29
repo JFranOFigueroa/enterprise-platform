@@ -14,3 +14,5 @@ ADRs capture important architectural decisions along with their context and cons
 | ADR-0004 | Cloud Agnostic | Accepted |
 | ADR-0005 | Arquitectura de Aprovisionamiento Automático Multi-Tenant mediante GitOps | Accepted |
 | ADR-0006 | Evolución hacia Arquitectura de Plataforma y Productos | Proposed |
+| ADR-0007 | [Flujo único de plataforma: install, repair y verify](ADR-0007-canonical-flow.md) | Accepted |
+| ADR-0008 | [Alcance soportado: local-lab y on-prem](ADR-0008-supported-scope.md) | Accepted |

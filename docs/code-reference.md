@@ -88,15 +88,17 @@ enterprise-platform/
 ├── bootstrap/                              # Bootstrap de la plataforma
 │   └── gitops/
 │       └── argocd/
-│           ├── app-of-apps.yaml
 │           └── app-of-platform.yaml
 ├── platform/                               # Servicios compartidos
 │   ├── certificates/
 │   ├── components/
 │   │   ├── project.yaml
-│   │   ├── platform-apps.yaml
-│   │   ├── tenant-apps.yaml          # ApplicationSet de tenants (ADR-0005)
-│   │   └── policies-app.yaml         # ApplicationSet for policies (NEW)
+│   │   └── applicationsets/
+│   │       ├── platform-apps.yaml
+│   │       ├── platform-core.yaml
+│   │       ├── policies-app.yaml
+│   │       ├── quotas-app.yaml
+│   │       └── tenant-apps.yaml      # ApplicationSet de tenants (ADR-0005)
 │   ├── security/
 │   │   └── sealed-secrets-values.yaml # SealedSecrets controller (ADR-0005)
 │   ├── policies/                     # Resource protection (NEW)
@@ -159,12 +161,14 @@ automation/ansible/
 
 ### 2.2 role: gitops (tasks/main.yml)
 
-El rol gitops ejecuta 5 tareas principales:
-1. **Instala Helm + ArgoCD** via Helm chart
+El rol gitops ejecuta siete fases:
+1. **Instala Helm + ArgoCD** con los values versionados
 2. **Clona el repo** a `/opt/enterprise-platform`
-3. **Aplica platform resources**: local-path-provisioner, AppProject, app-of-apps, cluster registration, app-of-platform
-4. **Espera readiness**: ArgoCD server, Application Controller, ApplicationSet Controller, app-of-platform, cert-manager
-5. **Despliega aplicaciones** de forma genérica desde `applications/<name>/app_vars/<name>-<env>.yml`
+3. **Registra el cluster** en ArgoCD
+4. **Aplica el AppProject y `app-of-platform`**
+5. **Aplica aplicaciones de negocio** desde `applications/<name>/app_vars/<name>-<env>.yml`
+6. **Verifica ApplicationSets** esperados y aplica hard refresh opcional
+7. **Ejecuta la compuerta única** de convergencia
 
 ### 2.3 application.yaml.j2 (Generic Template)
 
@@ -272,8 +276,10 @@ app_secrets:
 |----------|-------------|---------|--------|
 | `project_root` | Path absoluto al repo | Auto-detectado | `run-ansible.sh` via `--extra-vars` |
 | `repo_clone_dest` | Destino del clone en el server | `/opt/enterprise-platform` | `defaults/main.yml` |
-| `target_environment` | Ambiente destino | `dev-local` | `run-ansible.sh` via `--extra-vars` |
-| `argocd_mode` | Modo ArgoCD | `local` | `playbooks/group_vars/all.yml` |
+| Perfil | Ambiente destino | Inventario |
+|--------|------------------|------------|
+| `local-lab` | `dev-local` | `inventory/local-lab/hosts.yml` |
+| `onprem-ssh` / `onprem-local` | `production` | `inventory/onprem/hosts*.yml` |
 
 ### Notas sobre el Template
 
@@ -340,7 +346,7 @@ Los clusters remotos se auto-registran en el management cluster.
 
 #### Convención de Nombres del ApplicationSet
 
-**Archivo:** `platform/components/platform-apps.yaml`
+**Archivo:** `platform/components/applicationsets/platform-apps.yaml`
 
 El template genera Applications con el patrón:
 ```
@@ -576,11 +582,11 @@ Se aplican **antes** de app-of-platform (Ansible bootstrap) y luego las gestiona
 
 ### policies-app.yaml (ApplicationSet)
 
-**Archivo:** `platform/components/policies-app.yaml`
+**Archivo:** `platform/components/applicationsets/policies-app.yaml`
 
 Despliega `platform/policies/priority-classes/` via ArgoCD a TODOS los clusters usando un source de tipo `directory`.
 
-Las ResourceQuota/LimitRange se despliegan por separado en `platform/components/quotas-app.yaml` (`platform-policies` vs `platform-quotas`), que solo genera Applications para clusters etiquetados `env-policies: enabled` — sin esta condición, la Application de quotas nunca llegaría a `Synced`/`Healthy` en ambientes sin el namespace destino.
+Las ResourceQuota/LimitRange se despliegan por separado en `platform/components/applicationsets/quotas-app.yaml` (`platform-policies` vs `platform-quotas`), que solo genera Applications para clusters etiquetados `env-policies: enabled` — sin esta condición, la Application de quotas nunca llegaría a `Synced`/`Healthy` en ambientes sin el namespace destino.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -618,7 +624,7 @@ spec:
 
 Aprovisionamiento automático de tenants de IUMBIT vía GitOps: IUMI → TPS → Git → Argo CD → Kubernetes.
 
-### 15.1 ApplicationSet de tenants (`platform/components/tenant-apps.yaml`)
+### 15.1 ApplicationSet de tenants (`platform/components/applicationsets/tenant-apps.yaml`)
 
 Genera una `Application` por cada directorio `tenants/*` del repositorio `enterprise-platform-tenants`:
 
@@ -732,21 +738,23 @@ Variables principales: `TENANTS_REPO_URL`, `TENANTS_REPO_BRANCH` (main), `DOMAIN
 
 ```bash
 # === DEV LOCAL ===
+# Preflight
+./automation/ansible/run-ansible.sh preflight --profile local-lab
+
 # Bootstrap completo
-vagrant destroy -f && vagrant up && \
-  ./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml
+cd infrastructure/local-lab/vagrant && vagrant up && cd -
+./automation/ansible/run-ansible.sh install --profile local-lab
 
-# Solo Ansible
-./run-ansible.sh -i inventory/local-lab/hosts.yml site.yml
+# Multi-nodo
+EP_WORKERS=true vagrant up
+./automation/ansible/run-ansible.sh install --profile local-lab --workers
 
-# === CLOUD ===
-# QA
-./run-ansible.sh -i inventory/cloud-aws/hosts.yml site.yml \
-  --extra-vars "target_environment=qa"
+# === ON-PREM ===
+./automation/ansible/run-ansible.sh preflight --profile onprem-local
+./automation/ansible/run-ansible.sh install --profile onprem-local
 
-# Production
-./run-ansible.sh -i inventory/cloud-aws/hosts.yml site.yml \
-  --extra-vars "target_environment=production"
+# Reparación
+./automation/ansible/run-ansible.sh repair --profile onprem-local --hard-refresh
 
 # === VERIFICACIÓN ===
 kubectl get nodes

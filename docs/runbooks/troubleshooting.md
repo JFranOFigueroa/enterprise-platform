@@ -220,11 +220,11 @@ kubectl delete pod postgresql-0 -n apps-dev
 **Diagnóstico:**
 ```bash
 # Ver estado de la app
-kubectl get app -n argocd
-kubectl describe app <nombre> -n argocd
+kubectl get app -n gitops
+kubectl describe app <nombre> -n gitops
 
 # Ver logs de ArgoCD
-kubectl logs -f deployment/argocd-server -n argocd
+kubectl logs -f deployment/argocd-server -n gitops
 ```
 
 **Solución:**
@@ -303,7 +303,7 @@ kubectl get svc -n platform-logging
 
 # Si el servicio se llama diferente (e.g. platform-production-loki),
 # significa que falta releaseName en el ApplicationSet
-# Solución: Agregar releaseName: loki en platform/components/platform-apps.yaml
+# Solución: Agregar releaseName: loki en platform/components/applicationsets/platform-apps.yaml
 
 # Verificar que el readiness probe tiene timeout adecuado (>=3s)
 kubectl get daemonset -n platform-logging promtail -o yaml | grep -A 10 readinessProbe

@@ -1,7 +1,13 @@
-# Enterprise Platform - Context
+# Enterprise Platform - Contexto histórico
 
-> Contexto acumulado del proyecto: arquitectura, decisiones, progreso, y conocimiento acumulado.
-> Última actualización: 2026-10-03
+> Registro acumulado del proceso de construcción. Para el estado vigente del
+> flujo operativo, usar [README](../README.md),
+> [guía de despliegue](deployment-guide.md) y
+> [topología](architecture/platform-topology.md).
+>
+> La deuda de seguridad conocida, incluidos tokens y PAT que no se rotaron en la
+> limpieza de 2026-11-18, está en [security-debt.md](security-debt.md).
+> Última actualización: 2026-11-18
 
 ---
 

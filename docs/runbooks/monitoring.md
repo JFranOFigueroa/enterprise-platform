@@ -156,7 +156,7 @@ count_over_time({app="mi-app-backend"} |= "ERROR" [1h])
 {namespace="cert-manager"}
 
 # Logs de ArgoCD
-{namespace="argocd"}
+{namespace="gitops"}
 ```
 
 ---
