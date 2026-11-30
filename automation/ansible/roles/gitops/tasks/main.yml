@@ -940,6 +940,9 @@
     method: DELETE
     headers:
       Authorization: "Bearer {{ repair_admin_token }}"
+      Content-Type: application/json
+    body_format: json
+    body: {}
     status_code: [200, 404]
     validate_certs: false
   loop: "{{ stuck_sync_apps.split() }}"
@@ -990,6 +993,7 @@
     method: POST
     headers:
       Authorization: "Bearer {{ repair_admin_token }}"
+      Content-Type: application/json
     body_format: json
     body:
       prune: true

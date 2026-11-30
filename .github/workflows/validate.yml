@@ -382,6 +382,7 @@ jobs:
           grep -q 'Wait for stale ingress-nginx pods to be removed' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Collect stuck ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '/api/v1/applications/{{ item }}/operation' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Content-Type: application/json' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '/api/v1/applications/{{ item }}/sync' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'argocd.argoproj.io/refresh=hard --overwrite' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'operation=%-12s' tests/smoke/verify-deployment.sh
