@@ -12,3 +12,5 @@ spec:
         allowPrivilegeEscalation: true
         appArmorProfile:
           type: Unconfined
+      podAnnotations:
+        container.apparmor.security.beta.kubernetes.io/rke2-ingress-nginx-controller: unconfined
