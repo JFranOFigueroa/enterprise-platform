@@ -972,6 +972,32 @@
     msg: "Terminated stuck ArgoCD sync operations and requested hard refresh; automated self-heal will re-sync: {{ stuck_sync_apps }}"
   when: stuck_sync_apps | default('') | length > 0
 
+- name: Repair | Replace StatefulSet pods stuck on an old revision
+  ansible.builtin.shell: |
+    set -euo pipefail
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    namespace=apps-production
+    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
+    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.currentRevision}{"\t"}{.status.updateRevision}{"\n"}{end}')
+    while IFS=$'\t' read -r sts current update; do
+      [ -n "${sts}" ] || continue
+      [ -n "${current}" ] && [ -n "${update}" ] || continue
+      [ "${current}" != "${update}" ] || continue
+      pods=$(${kubectl_bin} -n "${namespace}" get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.labels.controller-revision-hash}{"\t"}{.metadata.ownerReferences[0].name}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}')
+      while IFS=$'\t' read -r pod rev owner deleting; do
+        [ -n "${pod}" ] || continue
+        [ "${owner}" = "${sts}" ] || continue
+        [ -z "${deleting}" ] || continue
+        [ -n "${rev}" ] && [ "${rev}" != "${update}" ] || continue
+        ${kubectl_bin} -n "${namespace}" delete pod "${pod}" --wait=false
+        echo "deleted stale StatefulSet pod ${pod} for ${sts}"
+      done <<< "${pods}"
+    done <<< "${revisions}"
+  register: repair_stale_statefulset_pods
+  changed_when: repair_stale_statefulset_pods.stdout | length > 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Repair - hard refresh ArgoCD objects
   ansible.builtin.shell: |
     set -e

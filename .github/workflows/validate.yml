@@ -385,6 +385,9 @@ jobs:
           grep -q 'Content-Type: application/json' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'Repair | Report repaired ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Replace StatefulSet pods stuck on an old revision' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'podManagementPolicy: Parallel' applications/atom/templates/postgresql/statefulset.yaml
+          grep -q 'podManagementPolicy: Parallel' applications/iumbit/templates/postgresql/statefulset.yaml
           grep -q 'argocd.argoproj.io/refresh=hard --overwrite' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'operation=%-12s' tests/smoke/verify-deployment.sh
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
