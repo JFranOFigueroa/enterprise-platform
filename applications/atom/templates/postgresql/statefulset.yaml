@@ -10,7 +10,6 @@ metadata:
 spec:
   serviceName: {{ include "atom.fullname" . }}-postgresql
   replicas: 1
-  podManagementPolicy: Parallel
   selector:
     matchLabels:
       {{- include "atom.selectorLabels" . | nindent 6 }}

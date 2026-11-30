@@ -19,7 +19,7 @@ spec:
       valueFiles:
         - {{ app_config.valuesFile }}
       parameters:
-{% for key, value in app_secrets.items() %}
+{% for key, value in effective_app_secrets.items() %}
         - name: "{{ key }}"
           value: "{{ value }}"
 {% endfor %}

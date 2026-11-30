@@ -28,10 +28,9 @@
       Location: applications/{{ app_entry.name }}/app_vars/{{ app_entry.name }}-{{ target_environment }}.yml
       ============================================================
 
-- name: "Deploy {{ app_entry.name }}: Inject generated ArgoCD token"
+- name: "Deploy {{ app_entry.name }}: Prepare rendered secret parameters"
   ansible.builtin.set_fact:
-    app_secrets: "{{ app_secrets | combine({'secrets.argocdToken': argocd_tps_token}) }}"
-  when: app_entry.name == 'tenant-provisioning' and argocd_tps_token is defined and argocd_tps_token | length > 0
+    effective_app_secrets: "{{ (app_secrets | default({})) | combine({'secrets.argocdToken': argocd_tps_token}) if (app_entry.name == 'tenant-provisioning' and argocd_tps_token is defined and argocd_tps_token | length > 0) else (app_secrets | default({})) }}"
 
 - name: "Deploy {{ app_entry.name }}: Generate ArgoCD Application"
   ansible.builtin.template:

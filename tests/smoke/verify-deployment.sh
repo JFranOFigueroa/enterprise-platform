@@ -177,7 +177,7 @@ evaluate_state() {
             continue
         fi
         case "${SET_CONDITIONS[$name]}" in
-            *Error=*) FAILED_SETS+=("$name (${SET_CONDITIONS[$name]})") ;;
+            *Error=True*) FAILED_SETS+=("$name (${SET_CONDITIONS[$name]})") ;;
         esac
     done
 
