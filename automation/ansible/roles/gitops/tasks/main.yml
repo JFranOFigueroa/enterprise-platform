@@ -835,21 +835,27 @@
     operations="$(
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
         get applications -n gitops \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.operationState.startedAt}{"|"}{.status.health.status}{"|"}{.status.operationState.message}{"\n"}{end}' \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.operationState.startedAt}{"|"}{.status.health.status}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' \
         2>/dev/null || true
     )"
     [ -n "${operations}" ] || exit 0
-    printf '%s\n' "${operations}" | while IFS='|' read -r name phase started health message; do
+    printf '%s\n' "${operations}" | while IFS='|' read -r name phase started health message conditions; do
       [ -n "${name}" ] || continue
+      [ "${health}" != "Healthy" ] || continue
+      case ",${conditions}," in
+        *,ComparisonError,*) continue ;;
+      esac
       case "${phase}" in
-        Running|Terminating) ;;
+        Running|Terminating)
+          [ -n "${started}" ] || continue
+          [ "${started}" \< "${cutoff}" ] || continue
+          ;;
+        Failed|Error)
+          case "${message}" in *Operation\ terminated*) ;; *) continue ;; esac
+          ;;
         *) continue ;;
       esac
-      [ "${health}" != "Healthy" ] || continue
-      [ -n "${started}" ] || continue
-      if [ "${started}" \< "${cutoff}" ]; then
-        printf '%s ' "${name}"
-      fi
+      printf '%s ' "${name}"
     done
   register: repair_stuck_collect
   changed_when: false
@@ -981,9 +987,57 @@
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
+- name: Repair | Trigger fresh ArgoCD sync for repaired applications
+  ansible.builtin.uri:
+    url: "{{ argocd_api_url }}/api/v1/applications/{{ item }}/sync"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ repair_admin_token }}"
+      Content-Type: application/json
+    body_format: json
+    body:
+      name: "{{ item }}"
+      appNamespace: gitops
+      prune: true
+      dryRun: false
+    status_code: [200, 409]
+    validate_certs: false
+  loop: "{{ stuck_sync_apps.split() }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: true
+  no_log: true
+  when: stuck_sync_apps | default('') | length > 0
+
+- name: Repair | Wait for fresh ArgoCD sync operations
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    apps="{{ stuck_sync_apps.split() | join(' ') }}"
+    for app in ${apps}; do
+      attempt=0
+      while [ "${attempt}" -lt 12 ]; do
+        phase="$(${kubectl_bin} -n gitops get application "${app}" -o jsonpath='{.status.operationState.phase}' 2>/dev/null || true)"
+        case "${phase}" in
+          Running|Succeeded) break ;;
+        esac
+        attempt=$((attempt + 1))
+        [ "${attempt}" -lt 12 ] || {
+          echo "operation for ${app} did not start (phase=${phase:-none})" >&2
+          exit 1
+        }
+        sleep 5
+      done
+    done
+  register: repair_fresh_sync_wait
+  changed_when: false
+  when: stuck_sync_apps | default('') | length > 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Repair | Report repaired ArgoCD sync operations
   ansible.builtin.debug:
-    msg: "Terminated stuck ArgoCD sync operations and requested hard refresh; automated self-heal will re-sync: {{ stuck_sync_apps }}"
+    msg: "Terminated stuck ArgoCD sync operations, requested hard refresh, and triggered fresh sync: {{ stuck_sync_apps }}"
   when: stuck_sync_apps | default('') | length > 0
 
 - name: Repair | Replace StatefulSet pods stuck on an old revision
@@ -1064,6 +1118,8 @@
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --tail=120
       echo "=== ${pod} previous logs ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --previous --tail=120
+      echo "=== ${pod} pg checks ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production exec "${pod}" -c postgresql -- sh -c 'ps aux; pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; pg_isready; ls -la /var/lib/postgresql/data/pgdata/PG_VERSION /run/postgresql' || true
     done
   register: postgres_gate_diag
   changed_when: false

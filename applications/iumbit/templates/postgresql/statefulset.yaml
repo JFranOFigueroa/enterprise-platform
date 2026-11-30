@@ -52,7 +52,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+                - 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
             failureThreshold: 60
             periodSeconds: 10
             timeoutSeconds: 10
@@ -61,7 +61,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+                - 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
             periodSeconds: 5
             failureThreshold: 3
             timeoutSeconds: 5
@@ -70,7 +70,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+                - 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
             periodSeconds: 15
             failureThreshold: 3
             timeoutSeconds: 5

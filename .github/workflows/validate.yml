@@ -366,8 +366,8 @@ jobs:
           grep -q '^callbacks_enabled = timer$' automation/ansible/ansible.cfg
           grep -q 'bash {{ repo_dest }}/tests/smoke/verify-deployment.sh' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh"' automation/ansible/run-ansible.sh
-          grep -q 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/atom/templates/postgresql/statefulset.yaml
-          grep -q 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/iumbit/templates/postgresql/statefulset.yaml
+          grep -q 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/atom/templates/postgresql/statefulset.yaml
+          grep -q 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/iumbit/templates/postgresql/statefulset.yaml
           grep -q 'memory: 1Gi' applications/atom/values.yaml
           grep -q 'memory: 1Gi' applications/iumbit/values-production.yaml
           grep -q 'TimeoutSeconds=900' automation/ansible/roles/gitops/templates/application.yaml.j2
@@ -388,6 +388,11 @@ jobs:
           grep -q 'effective_app_secrets' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -Fq 'Error=True' tests/smoke/verify-deployment.sh
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
+          grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'pg checks' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'appNamespace: gitops' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'status_code: [200, 409]' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Report repaired ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Replace StatefulSet pods stuck on an old revision' automation/ansible/roles/gitops/tasks/main.yml
           if grep -q '<<<' automation/ansible/roles/gitops/tasks/main.yml; then

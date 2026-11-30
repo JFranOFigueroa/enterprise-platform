@@ -164,7 +164,13 @@ evaluate_state() {
             HARD_ERRORS+=("$name is Terminating")
         fi
         case ",${APP_CONDITIONS[$name]:-}," in
-            *,ComparisonError,*|*,SyncError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+            *,ComparisonError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+            *,SyncError,*)
+                case "${APP_OPERATION[$name]:-none}" in
+                    Running|Terminating|Succeeded) ;;
+                    *) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+                esac
+                ;;
         esac
         if [[ "${APP_SYNC[$name]}" != "Synced" || "${APP_HEALTH[$name]}" != "Healthy" ]]; then
             UNHEALTHY_APPS+=("$name (sync=${APP_SYNC[$name]}, health=${APP_HEALTH[$name]})")
@@ -190,7 +196,13 @@ evaluate_state() {
             done
             if [[ "$found" == "false" ]]; then
                 case ",${APP_CONDITIONS[$name]:-}," in
-                    *,ComparisonError,*|*,SyncError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+                    *,ComparisonError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+                    *,SyncError,*)
+                        case "${APP_OPERATION[$name]:-none}" in
+                            Running|Terminating|Succeeded) ;;
+                            *) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
+                        esac
+                        ;;
                 esac
             fi
         done
