@@ -90,10 +90,10 @@
 
 - name: Verify ingress-nginx DaemonSet security context
   ansible.builtin.command:
-    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get ds rke2-ingress-nginx-controller -n kube-system -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}'"
+    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get ds rke2-ingress-nginx-controller -n kube-system -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.appArmorProfile.type}'"
   register: ingress_ds_security
   changed_when: false
-  failed_when: ingress_ds_security.stdout | trim != 'true'
+  failed_when: ingress_ds_security.stdout | trim != 'true|Unconfined'
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -102,7 +102,7 @@
     cmd: >
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
       get pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx
-      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.containers[0].securityContext.allowPrivilegeEscalation}{"\n"}{end}'
+      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.containers[0].securityContext.allowPrivilegeEscalation}{"|"}{.spec.containers[0].securityContext.appArmorProfile.type}{"\n"}{end}'
   register: ingress_pod_security
   changed_when: false
   environment:
@@ -118,7 +118,7 @@
   changed_when: true
   when: >-
     ingress_pod_security.stdout_lines | length == 0 or
-    (ingress_pod_security.stdout_lines | reject('search', '\\|true$') | list | length) > 0
+    (ingress_pod_security.stdout_lines | reject('search', '\\|true\\|Unconfined$') | list | length) > 0
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -162,9 +162,9 @@
       ansible.builtin.fail:
         msg: >-
           rke2-ingress-nginx admission webhook has no ready endpoints after enforcing
-          allowPrivilegeEscalation and replacing stale pods. AppArmor is still blocking
-          nginx reload signals; fix the host AppArmor profile/runtime instead of weakening
-          the webhook. See controller logs above.
+          allowPrivilegeEscalation, an Unconfined AppArmor profile and replacing stale pods.
+          AppArmor is still blocking nginx reload signals; fix the host AppArmor runtime
+          instead of weakening the webhook. See controller logs above.
 
 - name: Deploy ArgoCD
   ansible.builtin.command:

@@ -10,3 +10,5 @@ spec:
         allowPrivilegeEscalation: true
       containerSecurityContext:
         allowPrivilegeEscalation: true
+        appArmorProfile:
+          type: Unconfined
