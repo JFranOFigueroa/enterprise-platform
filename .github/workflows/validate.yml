@@ -364,6 +364,8 @@ jobs:
           grep -q '^stdout_callback = ansible.builtin.default$' automation/ansible/ansible.cfg
           grep -q '^callback_result_format = yaml$' automation/ansible/ansible.cfg
           grep -q '^callbacks_enabled = timer$' automation/ansible/ansible.cfg
+          grep -q 'bash {{ repo_dest }}/tests/smoke/verify-deployment.sh' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh"' automation/ansible/run-ansible.sh
 
   shell-scripts:
     name: shellcheck

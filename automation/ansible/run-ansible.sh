@@ -144,7 +144,9 @@ preflight_checks() {
         [[ -d "${PROJECT_ROOT}/applications/${business_app}" ]] || \
             die "Contract references missing application directory: ${business_app}"
         app_vars_file="${PROJECT_ROOT}/applications/${business_app}/app_vars/${app}.yml"
-        [[ -f "$app_vars_file" ]] || die "Missing app_vars for ${app}: ${app_vars_file}"
+        if [[ ! -f "$app_vars_file" ]]; then
+            die "Missing app_vars for ${app}: ${app_vars_file}. Copy ${PROJECT_ROOT}/tools/templates/app-vars/${app}.yml.example and fill the values"
+        fi
     done < "$contract"
 
     if [[ ! -f "${SCRIPT_DIR}/playbooks/group_vars/secrets.yml" ]]; then
@@ -277,7 +279,7 @@ if [[ "$COMMAND" == "status" ]]; then
 fi
 
 if [[ "$COMMAND" == "verify" ]]; then
-    exec "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" \
+    exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" \
         --profile "$PROFILE" \
         "${VERIFY_ARGS[@]}"
 fi
@@ -306,6 +308,10 @@ case "$COMMAND" in
         die "Unknown command: ${COMMAND}"
         ;;
 esac
+
+if [[ "$COMMAND" == "install" || "$COMMAND" == "repair" ]]; then
+    preflight_checks
+fi
 
 if [[ -n "$INVENTORY_FILE" ]]; then
     inventory_path="$(resolve_inventory "$INVENTORY_FILE")"
@@ -359,9 +365,9 @@ if [[ "$RUN_VERIFY" == "true" ]]; then
         echo "[run-ansible.sh] Playbook failed (rc=${PLAYBOOK_RC}), skipping verification" >&2
     else
         if [[ -n "$PROFILE" ]]; then
-            "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" --profile "$PROFILE" "${VERIFY_ARGS[@]}"
+            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" --profile "$PROFILE" "${VERIFY_ARGS[@]}"
         else
-            "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" "${VERIFY_ARGS[@]}"
+            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" "${VERIFY_ARGS[@]}"
         fi
         VERIFY_RC=$?
         if [[ "$VERIFY_RC" -ne 0 ]]; then
