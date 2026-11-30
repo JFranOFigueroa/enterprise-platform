@@ -2,6 +2,7 @@
 argocd_version: "7.3.0"
 argocd_namespace: gitops
 argocd_chart_repo: https://argoproj.github.io/argo-helm
+argocd_api_url: "https://127.0.0.1:30443"
 
 # Paths
 # project_root: passed via --extra-vars from run-ansible.sh (auto-detected)

@@ -116,28 +116,30 @@ while IFS= read -r entry; do
     EXPECTED_SETS+=("$entry")
 done < <(read_contract "$EXPECTED_SETS_FILE")
 
-declare -A APP_SYNC APP_HEALTH APP_CONDITIONS APP_DELETION APP_MESSAGES SET_CONDITIONS
+declare -A APP_SYNC APP_HEALTH APP_OPERATION APP_CONDITIONS APP_DELETION APP_MESSAGES SET_CONDITIONS
 
 collect_state() {
     APP_SYNC=()
     APP_HEALTH=()
+    APP_OPERATION=()
     APP_CONDITIONS=()
     APP_DELETION=()
     APP_MESSAGES=()
     SET_CONDITIONS=()
 
-    local row name sync health deletion message conditions
-    while IFS='|' read -r name sync health deletion message conditions; do
+    local row name sync health operation deletion message conditions
+    while IFS='|' read -r name sync health operation deletion message conditions; do
         [[ -z "$name" ]] && continue
         case "$name" in
             app-of-apps|app-of-platform) continue ;;
         esac
         APP_SYNC["$name"]="${sync:-Unknown}"
         APP_HEALTH["$name"]="${health:-Unknown}"
+        APP_OPERATION["$name"]="${operation:-none}"
         APP_DELETION["$name"]="${deletion:-}"
         APP_MESSAGES["$name"]="${message:-}"
         APP_CONDITIONS["$name"]="${conditions:-}"
-    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' 2>/dev/null)
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' 2>/dev/null)
 
     while IFS='|' read -r name conditions; do
         [[ -z "$name" ]] && continue
@@ -220,10 +222,11 @@ print_report() {
     local name
     echo "[verify-deployment] Application status:"
     for name in "${EXPECTED_APPS[@]}"; do
-        printf "  %-58s sync=%-12s health=%-10s conditions=%s message=%s\n" \
+        printf "  %-58s sync=%-12s health=%-10s operation=%-12s conditions=%s message=%s\n" \
             "$name" \
             "${APP_SYNC[$name]:-MISSING}" \
             "${APP_HEALTH[$name]:-MISSING}" \
+            "${APP_OPERATION[$name]:-none}" \
             "${APP_CONDITIONS[$name]:-none}" \
             "${APP_MESSAGES[$name]:-none}"
     done

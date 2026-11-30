@@ -380,6 +380,11 @@ jobs:
           grep -q 'Wait for ingress-nginx DaemonSet desired security settings' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Wait for stale ingress-nginx pods to be removed' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Collect stuck ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q '/api/v1/applications/{{ item }}/operation' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q '/api/v1/applications/{{ item }}/sync' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'argocd.argoproj.io/refresh=hard --overwrite' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'operation=%-12s' tests/smoke/verify-deployment.sh
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
           if grep -R -q -E '^[[:space:]]+{%' --include='*.j2' automation platform applications; then
             echo "indented Jinja tag found"

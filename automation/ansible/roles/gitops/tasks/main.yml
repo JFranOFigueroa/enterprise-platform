@@ -810,6 +810,203 @@
     verification_profile: "{{ 'local-lab' if target_environment == 'dev-local' else 'onprem-local' }}"
     verification_timeout: "{{ (deployment_gate_retries | int) * (deployment_gate_delay | int) }}"
 
+- name: Repair | Probe ArgoCD application operations
+  ansible.builtin.command:
+    cmd: >
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+      get applications -n gitops -o json
+  register: repair_apps_probe
+  changed_when: false
+  failed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Collect stuck ArgoCD sync operations
+  ansible.builtin.set_fact:
+    stuck_sync_apps: >-
+      {%- set apps = (repair_apps_probe.stdout | default('{"items":[]}', true) | from_json).get('items', []) -%}
+      {%- set names = [] -%}
+      {%- for app in apps -%}
+      {%- set status = app.get('status') or {} -%}
+      {%- set op = status.get('operationState') or {} -%}
+      {%- set phase = op.get('phase', '') | default('') -%}
+      {%- set message = op.get('message', '') | default('') -%}
+      {%- set health_obj = status.get('health') or {} -%}
+      {%- set health = health_obj.get('status', '') | default('') -%}
+      {%- if phase in ['Running', 'Terminating'] and (health != 'Healthy' or 'waiting for healthy state' in message) -%}
+      {%- set metadata = app.get('metadata') or {} -%}
+      {%- set _ = names.append(metadata.get('name', '')) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ names | join(' ') }}
+  when: repair_apps_probe.rc | default(1) == 0
+
+- name: Repair | Reset stuck operation list when probe failed
+  ansible.builtin.set_fact:
+    stuck_sync_apps: ""
+  when: repair_apps_probe.rc | default(1) != 0
+
+- name: Repair | Reuse ArgoCD admin password when available
+  ansible.builtin.set_fact:
+    repair_admin_pass: "{{ tps_admin_pass }}"
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    tps_admin_pass is defined
+  no_log: true
+
+- name: Repair | Read ArgoCD admin password
+  ansible.builtin.command: >
+    {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+    get secret argocd-initial-admin-secret -n gitops
+    -o jsonpath='{.data.password}'
+  register: repair_admin_b64
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_pass is not defined
+
+- name: Repair | Decode ArgoCD admin password
+  ansible.builtin.set_fact:
+    repair_admin_pass: "{{ repair_admin_b64.stdout | b64decode }}"
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_b64.rc | default(1) == 0 and
+    repair_admin_pass is not defined
+  no_log: true
+
+- name: Repair | Fail when ArgoCD admin password is unavailable
+  ansible.builtin.fail:
+    msg: >-
+      Cannot repair stuck ArgoCD sync operations because the ArgoCD admin
+      password is unavailable. Restore argocd-initial-admin-secret or provide
+      an admin session token out-of-band, then re-run repair.
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_pass is not defined
+
+- name: Repair | Reuse ArgoCD admin session when available
+  ansible.builtin.set_fact:
+    repair_admin_token: "{{ tps_session.json.token }}"
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    tps_session is defined and tps_session.json is defined and
+    tps_session.json.token is defined
+  no_log: true
+
+- name: Repair | Create ArgoCD admin session
+  ansible.builtin.uri:
+    url: "{{ argocd_api_url }}/api/v1/session"
+    method: POST
+    body_format: json
+    body:
+      username: admin
+      password: "{{ repair_admin_pass }}"
+    status_code: 200
+    validate_certs: false
+  register: repair_admin_session
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_token is not defined
+
+- name: Repair | Fail when ArgoCD admin session cannot be created
+  ansible.builtin.fail:
+    msg: >-
+      Cannot repair stuck ArgoCD sync operations because the ArgoCD admin
+      session could not be created. Check the API endpoint {{ argocd_api_url }}
+      and the admin password, then re-run repair.
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_token is not defined and
+    (repair_admin_session.json is not defined or repair_admin_session.json.token is not defined)
+
+- name: Repair | Set ArgoCD admin token from new session
+  ansible.builtin.set_fact:
+    repair_admin_token: "{{ repair_admin_session.json.token }}"
+  when: >-
+    stuck_sync_apps | default('') | length > 0 and
+    repair_admin_token is not defined and
+    repair_admin_session.json is defined and
+    repair_admin_session.json.token is defined
+  no_log: true
+
+- name: Repair | Terminate stuck ArgoCD sync operations
+  ansible.builtin.uri:
+    url: "{{ argocd_api_url }}/api/v1/applications/{{ item }}/operation"
+    method: DELETE
+    headers:
+      Authorization: "Bearer {{ repair_admin_token }}"
+    status_code: [200, 404]
+    validate_certs: false
+  loop: "{{ stuck_sync_apps.split() }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: true
+  no_log: true
+  when: stuck_sync_apps | default('') | length > 0
+
+- name: Repair | Wait for terminated ArgoCD operations to stop
+  ansible.builtin.shell: |
+    phase=$({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get application "{{ item }}" -n gitops -o jsonpath='{.status.operationState.phase}' 2>/dev/null || true)
+    if [ "$phase" = "Running" ] || [ "$phase" = "Terminating" ]; then
+      echo "$phase"
+      exit 1
+    fi
+    echo stopped
+  register: repair_operation_wait
+  until: repair_operation_wait.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+  loop: "{{ stuck_sync_apps.split() }}"
+  loop_control:
+    label: "{{ item }}"
+  when: stuck_sync_apps | default('') | length > 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Hard refresh applications with terminated operations
+  ansible.builtin.command:
+    cmd: >
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+      annotate application/{{ item }} -n gitops
+      argocd.argoproj.io/refresh=hard --overwrite
+  register: repair_hard_refresh_app
+  changed_when: false
+  loop: "{{ stuck_sync_apps.split() }}"
+  loop_control:
+    label: "{{ item }}"
+  when: stuck_sync_apps | default('') | length > 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Trigger fresh ArgoCD sync for repaired applications
+  ansible.builtin.uri:
+    url: "{{ argocd_api_url }}/api/v1/applications/{{ item }}/sync"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ repair_admin_token }}"
+    body_format: json
+    body:
+      prune: true
+    status_code: [200, 409]
+    validate_certs: false
+  loop: "{{ stuck_sync_apps.split() }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: true
+  no_log: true
+  when: stuck_sync_apps | default('') | length > 0
+
+- name: Repair | Report repaired ArgoCD sync operations
+  ansible.builtin.debug:
+    msg: "Terminated stuck ArgoCD sync operations and re-synced: {{ stuck_sync_apps }}"
+  when: stuck_sync_apps | default('') | length > 0
+
 - name: Repair - hard refresh ArgoCD objects
   ansible.builtin.shell: |
     set -e
@@ -843,15 +1040,25 @@
 - name: Final gate - collect PostgreSQL diagnostics when degraded
   ansible.builtin.shell: |
     set +e
+    for app in atom-production iumbit-production; do
+      echo "=== ${app} ArgoCD operation ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n gitops get application "${app}" -o jsonpath='{.status.operationState.phase}{" | "}{.status.operationState.message}{" | synced revision: "}{.status.sync.revision}{"\n"}'
+    done
     for sts in atom-postgresql iumbit-postgresql; do
       echo "=== ${sts} statefulset ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get sts "${sts}" -o yaml
       echo "=== ${sts} pods ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pods -l app.kubernetes.io/component=postgresql -o wide
-      echo "=== ${sts} current logs ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "sts/${sts}" -c postgresql --all-containers --tail=120
-      echo "=== ${sts} previous logs ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "sts/${sts}" -c postgresql --previous --all-containers --tail=120
+      echo "=== ${sts} claims ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pvc -l app.kubernetes.io/component=postgresql
+    done
+    for pod in atom-postgresql-0 iumbit-postgresql-0; do
+      echo "=== ${pod} describe ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production describe pod "${pod}"
+      echo "=== ${pod} current logs ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --tail=120
+      echo "=== ${pod} previous logs ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --previous --tail=120
     done
   register: postgres_gate_diag
   changed_when: false
