@@ -375,7 +375,9 @@ jobs:
           grep -q 'type: Unconfined' platform/components/rke2/ingress-nginx-config.yaml
           grep -q 'container.apparmor.security.beta.kubernetes.io/rke2-ingress-nginx-controller: unconfined' platform/components/rke2/ingress-nginx-config.yaml
           grep -q 'container.apparmor.security.beta.kubernetes.io/rke2-ingress-nginx-controller' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'diff -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Wait for ingress-nginx DaemonSet desired security settings' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Wait for stale ingress-nginx pods to be removed' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2

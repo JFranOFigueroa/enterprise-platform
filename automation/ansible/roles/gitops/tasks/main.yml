@@ -80,34 +80,57 @@
     repo_dest: "{{ repo_clone_dest }}"
   when: repo_dest is not defined or repo_dest | length == 0
 
+- name: Check RKE2 ingress-nginx HelmChartConfig drift
+  ansible.builtin.command:
+    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} diff -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml"
+  register: ingress_config_diff
+  changed_when: false
+  failed_when: ingress_config_diff.rc > 1
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Apply RKE2 ingress-nginx HelmChartConfig
   ansible.builtin.command:
     cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml"
   register: ingress_config_result
-  changed_when: "'created' in ingress_config_result.stdout or 'configured' in ingress_config_result.stdout"
+  changed_when: true
+  when: ingress_config_diff.stdout | length > 0
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
-- name: Verify ingress-nginx DaemonSet security context
-  ansible.builtin.command:
-    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get ds rke2-ingress-nginx-controller -n kube-system -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}'"
-  register: ingress_ds_security
-  changed_when: false
-  failed_when: ingress_ds_security.stdout | trim != 'true'
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+- name: Wait for ingress-nginx DaemonSet desired security settings
+  block:
+    - name: Poll ingress-nginx DaemonSet desired security settings
+      ansible.builtin.command:
+        cmd: >
+          {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+          get ds rke2-ingress-nginx-controller -n kube-system
+          -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.metadata.annotations.container\.apparmor\.security\.beta\.kubernetes\.io/rke2-ingress-nginx-controller}'
+      register: ingress_ds_desired
+      changed_when: false
+      until: ingress_ds_desired.stdout | trim == 'true|unconfined'
+      retries: 60
+      delay: 5
+      environment:
+        KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+  rescue:
+    - name: Show effective ingress-nginx Helm values
+      ansible.builtin.command:
+        cmd: helm get values rke2-ingress-nginx -n kube-system -a
+      register: ingress_effective_values
+      changed_when: false
+      failed_when: false
 
-- name: Verify ingress-nginx DaemonSet AppArmor annotation
-  ansible.builtin.command:
-    cmd: >
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
-      get ds rke2-ingress-nginx-controller -n kube-system
-      -o jsonpath='{.spec.template.metadata.annotations.container\.apparmor\.security\.beta\.kubernetes\.io/rke2-ingress-nginx-controller}'
-  register: ingress_ds_apparmor
-  changed_when: false
-  failed_when: ingress_ds_apparmor.stdout | trim != 'unconfined'
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+    - name: Show effective ingress-nginx Helm values output
+      ansible.builtin.debug:
+        msg: "{{ ingress_effective_values.stdout_lines | default([]) }}"
+
+    - name: Fail when HelmChartConfig did not converge
+      ansible.builtin.fail:
+        msg: >-
+          RKE2 ingress-nginx HelmChartConfig did not produce allowPrivilegeEscalation and
+          the unconfined AppArmor pod annotation on the DaemonSet. Effective Helm values
+          are shown above. Fix the chart values path instead of patching the DaemonSet.
 
 - name: Read ingress-nginx pod security contexts
   ansible.builtin.command:
@@ -185,8 +208,8 @@
     - name: Fail when ingress-nginx admission has no endpoints
       ansible.builtin.fail:
         msg: >-
-          rke2-ingress-nginx admission webhook has no ready endpoints after enforcing
-          allowPrivilegeEscalation, the unconfined AppArmor pod annotation and replacing
+          rke2-ingress-nginx admission webhook has no ready endpoints after waiting for
+          allowPrivilegeEscalation and the unconfined AppArmor pod annotation and replacing
           stale pods. AppArmor is still blocking nginx reload signals; fix the host
           AppArmor runtime instead of weakening the webhook. See controller logs above.
 
