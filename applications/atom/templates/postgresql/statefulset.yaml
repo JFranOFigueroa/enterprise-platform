@@ -56,7 +56,7 @@ spec:
               command:
                 - pg_isready
                 - -U
-                - {{ .Values.postgresql.auth.database | default "postgres" | quote }}
+                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
                 - -d
                 - {{ .Values.postgresql.auth.database | quote }}
             failureThreshold: 30
@@ -66,7 +66,7 @@ spec:
               command:
                 - pg_isready
                 - -U
-                - {{ .Values.postgresql.auth.database | default "postgres" | quote }}
+                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
                 - -d
                 - {{ .Values.postgresql.auth.database | quote }}
             periodSeconds: 5
@@ -76,7 +76,7 @@ spec:
               command:
                 - pg_isready
                 - -U
-                - {{ .Values.postgresql.auth.database | default "postgres" | quote }}
+                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
                 - -d
                 - {{ .Values.postgresql.auth.database | quote }}
             periodSeconds: 15

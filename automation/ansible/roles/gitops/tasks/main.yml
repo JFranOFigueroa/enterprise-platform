@@ -689,6 +689,22 @@
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
+- name: Final gate - report current state
+  ansible.builtin.command:
+    cmd: >
+      bash {{ repo_dest }}/tests/smoke/verify-deployment.sh
+      --profile {{ verification_profile }}
+      --report-only
+  register: gate_status_report
+  changed_when: false
+  failed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Final gate - show current state
+  ansible.builtin.debug:
+    msg: "{{ gate_status_report.stdout_lines }}"
+
 - name: Final gate - expected state convergence
   ansible.builtin.command:
     cmd: >
