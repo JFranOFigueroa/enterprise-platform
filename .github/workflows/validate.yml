@@ -373,6 +373,7 @@ jobs:
           grep -q 'TimeoutSeconds=900' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'allowPrivilegeEscalation: true' platform/components/rke2/ingress-nginx-config.yaml
           grep -q 'apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
           if grep -R -q -E '^[[:space:]]+{%' --include='*.j2' automation platform applications; then
             echo "indented Jinja tag found"

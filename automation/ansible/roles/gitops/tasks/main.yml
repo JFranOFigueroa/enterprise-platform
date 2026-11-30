@@ -88,6 +88,40 @@
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
+- name: Verify ingress-nginx DaemonSet security context
+  ansible.builtin.command:
+    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get ds rke2-ingress-nginx-controller -n kube-system -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}'"
+  register: ingress_ds_security
+  changed_when: false
+  failed_when: ingress_ds_security.stdout | trim != 'true'
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Read ingress-nginx pod security contexts
+  ansible.builtin.command:
+    cmd: >
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+      get pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx
+      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.containers[0].securityContext.allowPrivilegeEscalation}{"\n"}{end}'
+  register: ingress_pod_security
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Restart stale ingress-nginx pods
+  ansible.builtin.command:
+    cmd: >
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+      delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx
+      --force --grace-period=0
+  register: ingress_pod_restart
+  changed_when: true
+  when: >-
+    ingress_pod_security.stdout_lines | length == 0 or
+    (ingress_pod_security.stdout_lines | reject('search', '\\|true$') | list | length) > 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Wait for RKE2 ingress webhook readiness
   block:
     - name: Wait for ingress-nginx controller rollout
@@ -126,7 +160,11 @@
 
     - name: Fail when ingress-nginx admission has no endpoints
       ansible.builtin.fail:
-        msg: "rke2-ingress-nginx admission webhook has no ready endpoints; see controller logs above"
+        msg: >-
+          rke2-ingress-nginx admission webhook has no ready endpoints after enforcing
+          allowPrivilegeEscalation and replacing stale pods. AppArmor is still blocking
+          nginx reload signals; fix the host AppArmor profile/runtime instead of weakening
+          the webhook. See controller logs above.
 
 - name: Deploy ArgoCD
   ansible.builtin.command:
