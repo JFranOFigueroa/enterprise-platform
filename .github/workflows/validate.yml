@@ -357,6 +357,14 @@ jobs:
             exit 1
           fi
 
+          if grep -q -E '^stdout_callback = yaml$|^callback_whitelist' automation/ansible/ansible.cfg; then
+            echo "deprecated Ansible callback configuration found"
+            exit 1
+          fi
+          grep -q '^stdout_callback = ansible.builtin.default$' automation/ansible/ansible.cfg
+          grep -q '^callback_result_format = yaml$' automation/ansible/ansible.cfg
+          grep -q '^callbacks_enabled = timer$' automation/ansible/ansible.cfg
+
   shell-scripts:
     name: shellcheck
     runs-on: ubuntu-latest

@@ -17,7 +17,9 @@ flujo soportado; ver [ADR-0008](ADR/ADR-0008-supported-scope.md).
 
 ## Prerrequisitos
 
-- Git, Ansible, Helm y `kubectl` disponibles según el perfil.
+- Git, Helm y `kubectl` disponibles según el perfil.
+- `ansible-core >= 2.13` en el nodo de control; el formato YAML usa el callback
+  integrado `ansible.builtin.default`.
 - Repositorio clonado.
 - Archivos `app_vars/<app>-<environment>.yml` aprovisionados fuera de Git.
   Plantillas redactadas en [tools/templates/app-vars](tools/templates/app-vars/).

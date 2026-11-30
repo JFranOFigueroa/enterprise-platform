@@ -28,7 +28,8 @@ Ver [ADR-0007](../ADR/ADR-0007-canonical-flow.md) y
 
 ### Comunes
 
-- Git, Ansible y `kubectl`.
+- Git, Helm y `kubectl`.
+- `ansible-core >= 2.13` en el nodo de control.
 - Repositorio clonado.
 - Acceso de red a los nodos y al repo Git desde el cluster.
 - Archivos `app_vars/<app>-<environment>.yml` aprovisionados fuera de Git;
