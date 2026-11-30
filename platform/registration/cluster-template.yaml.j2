@@ -13,9 +13,9 @@ metadata:
     argocd.argoproj.io/secret-type: cluster
     # env-policies: enables platform-quotas (ResourceQuota/LimitRange) for this
     # cluster. Defaults to true for production; override with cluster_policies_enabled.
-  {% if cluster_policies_enabled | default(target_environment == 'production') %}
+{% if cluster_policies_enabled | default(target_environment == 'production') %}
     env-policies: enabled
-  {% endif %}
+{% endif %}
 type: Opaque
 stringData:
   name: {{ argocd_cluster_name | default(target_environment) }}

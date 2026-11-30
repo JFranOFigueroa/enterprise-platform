@@ -369,6 +369,10 @@ jobs:
           grep -q 'secrets.dbUsername | default "postgres"' applications/atom/templates/postgresql/statefulset.yaml
           grep -q 'secrets.dbUsername | default "postgres"' applications/iumbit/templates/postgresql/statefulset.yaml
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
+          if grep -R -q -E '^[[:space:]]+{%' --include='*.j2' automation platform applications; then
+            echo "indented Jinja tag found"
+            exit 1
+          fi
 
   shell-scripts:
     name: shellcheck
