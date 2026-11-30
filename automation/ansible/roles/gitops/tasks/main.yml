@@ -850,9 +850,6 @@
           [ -n "${started}" ] || continue
           [ "${started}" \< "${cutoff}" ] || continue
           ;;
-        Failed|Error)
-          case "${message}" in *Operation\ terminated*) ;; *) continue ;; esac
-          ;;
         *) continue ;;
       esac
       printf '%s ' "${name}"
@@ -866,11 +863,41 @@
   ansible.builtin.set_fact:
     stuck_sync_apps: "{{ repair_stuck_collect.stdout | trim }}"
 
+- name: Repair | Collect ArgoCD sync operations terminated by repair
+  ansible.builtin.shell: |
+    set -eu
+    operations="$(
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
+        get applications -n gitops \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.health.status}{"|"}{.status.operationState.message}{"\n"}{end}' \
+        2>/dev/null || true
+    )"
+    [ -n "${operations}" ] || exit 0
+    printf '%s\n' "${operations}" | while IFS='|' read -r name phase health message; do
+      [ -n "${name}" ] || continue
+      [ "${health}" != "Healthy" ] || continue
+      case "${phase}" in Failed|Error) ;; *) continue ;; esac
+      case "${message}" in *Operation\ terminated*) ;; *) continue ;; esac
+      printf '%s ' "${name}"
+    done
+  register: repair_terminated_collect
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Set terminated operation list
+  ansible.builtin.set_fact:
+    terminated_sync_apps: "{{ repair_terminated_collect.stdout | trim }}"
+
+- name: Repair | Set applications needing fresh sync
+  ansible.builtin.set_fact:
+    repair_sync_apps: "{{ (stuck_sync_apps.split() + terminated_sync_apps.split()) | unique | join(' ') }}"
+
 - name: Repair | Reuse ArgoCD admin password when available
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ tps_admin_pass }}"
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     tps_admin_pass is defined
   no_log: true
 
@@ -884,14 +911,14 @@
   failed_when: false
   no_log: true
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_pass is not defined
 
 - name: Repair | Decode ArgoCD admin password
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ repair_admin_b64.stdout | b64decode }}"
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_b64.rc | default(1) == 0 and
     repair_admin_pass is not defined
   no_log: true
@@ -903,14 +930,14 @@
       password is unavailable. Restore argocd-initial-admin-secret or provide
       an admin session token out-of-band, then re-run repair.
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_pass is not defined
 
 - name: Repair | Reuse ArgoCD admin session when available
   ansible.builtin.set_fact:
     repair_admin_token: "{{ tps_session.json.token }}"
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     tps_session is defined and tps_session.json is defined and
     tps_session.json.token is defined
   no_log: true
@@ -930,7 +957,7 @@
   failed_when: false
   no_log: true
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined
 
 - name: Repair | Fail when ArgoCD admin session cannot be created
@@ -940,7 +967,7 @@
       session could not be created. Check the API endpoint {{ argocd_api_url }}
       and the admin password, then re-run repair.
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined and
     (repair_admin_session.json is not defined or repair_admin_session.json.token is not defined)
 
@@ -948,7 +975,7 @@
   ansible.builtin.set_fact:
     repair_admin_token: "{{ repair_admin_session.json.token }}"
   when: >-
-    stuck_sync_apps | default('') | length > 0 and
+    repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined and
     repair_admin_session.json is defined and
     repair_admin_session.json.token is defined
@@ -963,13 +990,18 @@
       Content-Type: application/json
     body_format: json
     body: {}
-    status_code: [200, 404]
+    status_code: [200, 404, 400]
     validate_certs: false
   loop: "{{ stuck_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
-  changed_when: true
-  no_log: true
+  register: repair_terminate_result
+  changed_when: repair_terminate_result.status | default(0) == 200
+  failed_when:
+    - repair_terminate_result.status | default(0) not in [200, 404, 400]
+    - >-
+      repair_terminate_result.status | default(0) == 400 and
+      'No operation is in progress' not in (repair_terminate_result.json.message | default(''))
   when: stuck_sync_apps | default('') | length > 0
 
 - name: Repair | Hard refresh applications with terminated operations
@@ -980,10 +1012,10 @@
       argocd.argoproj.io/refresh=hard --overwrite
   register: repair_hard_refresh_app
   changed_when: false
-  loop: "{{ stuck_sync_apps.split() }}"
+  loop: "{{ repair_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
-  when: stuck_sync_apps | default('') | length > 0
+  when: repair_sync_apps | default('') | length > 0
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -1002,18 +1034,18 @@
       dryRun: false
     status_code: [200, 409]
     validate_certs: false
-  loop: "{{ stuck_sync_apps.split() }}"
+  loop: "{{ repair_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
   changed_when: true
   no_log: true
-  when: stuck_sync_apps | default('') | length > 0
+  when: repair_sync_apps | default('') | length > 0
 
 - name: Repair | Wait for fresh ArgoCD sync operations
   ansible.builtin.shell: |
     set -eu
     kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    apps="{{ stuck_sync_apps.split() | join(' ') }}"
+    apps="{{ repair_sync_apps.split() | join(' ') }}"
     for app in ${apps}; do
       attempt=0
       while [ "${attempt}" -lt 12 ]; do
@@ -1031,14 +1063,14 @@
     done
   register: repair_fresh_sync_wait
   changed_when: false
-  when: stuck_sync_apps | default('') | length > 0
+  when: repair_sync_apps | default('') | length > 0
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Report repaired ArgoCD sync operations
   ansible.builtin.debug:
-    msg: "Terminated stuck ArgoCD sync operations, requested hard refresh, and triggered fresh sync: {{ stuck_sync_apps }}"
-  when: stuck_sync_apps | default('') | length > 0
+    msg: "Repaired ArgoCD sync operations; refreshed and re-synced: {{ repair_sync_apps }} (terminated: {{ stuck_sync_apps }})"
+  when: repair_sync_apps | default('') | length > 0
 
 - name: Repair | Replace StatefulSet pods stuck on an old revision
   ansible.builtin.shell: |

@@ -381,6 +381,10 @@ jobs:
           grep -q 'delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Wait for ingress-nginx pods to be replaced with desired security settings' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Collect stale ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Collect ArgoCD sync operations terminated by repair' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'repair_sync_apps' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'status_code: [200, 404, 400]' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'No operation is in progress' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'operationState.startedAt' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '/api/v1/applications/{{ item }}/operation' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Content-Type: application/json' automation/ansible/roles/gitops/tasks/main.yml
