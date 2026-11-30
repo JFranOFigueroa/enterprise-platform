@@ -368,6 +368,7 @@ jobs:
           grep -q 'exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh"' automation/ansible/run-ansible.sh
           grep -q 'secrets.dbUsername | default "postgres"' applications/atom/templates/postgresql/statefulset.yaml
           grep -q 'secrets.dbUsername | default "postgres"' applications/iumbit/templates/postgresql/statefulset.yaml
+          grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
 
   shell-scripts:
     name: shellcheck
