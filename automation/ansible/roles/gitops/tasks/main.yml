@@ -80,6 +80,54 @@
     repo_dest: "{{ repo_clone_dest }}"
   when: repo_dest is not defined or repo_dest | length == 0
 
+- name: Apply RKE2 ingress-nginx HelmChartConfig
+  ansible.builtin.command:
+    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml"
+  register: ingress_config_result
+  changed_when: "'created' in ingress_config_result.stdout or 'configured' in ingress_config_result.stdout"
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Wait for RKE2 ingress webhook readiness
+  block:
+    - name: Wait for ingress-nginx controller rollout
+      ansible.builtin.command:
+        cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} rollout status ds/rke2-ingress-nginx-controller -n kube-system --timeout=5m"
+      changed_when: false
+      environment:
+        KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+    - name: Wait for ingress-nginx admission endpoints
+      ansible.builtin.command:
+        cmd: >
+          {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+          get endpoints rke2-ingress-nginx-controller-admission -n kube-system
+          -o jsonpath='{.subsets[*].addresses[*].ip}'
+      register: ingress_admission_endpoints
+      changed_when: false
+      until: ingress_admission_endpoints.stdout | trim | length > 0
+      retries: 30
+      delay: 10
+      environment:
+        KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+  rescue:
+    - name: Collect ingress-nginx controller logs
+      ansible.builtin.command:
+        cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} logs ds/rke2-ingress-nginx-controller -n kube-system --all-containers --tail=100"
+      register: ingress_controller_logs
+      changed_when: false
+      failed_when: false
+      environment:
+        KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+    - name: Show ingress-nginx controller logs
+      ansible.builtin.debug:
+        msg: "{{ ingress_controller_logs.stdout_lines | default([]) }}"
+
+    - name: Fail when ingress-nginx admission has no endpoints
+      ansible.builtin.fail:
+        msg: "rke2-ingress-nginx admission webhook has no ready endpoints; see controller logs above"
+
 - name: Deploy ArgoCD
   ansible.builtin.command:
     cmd: >

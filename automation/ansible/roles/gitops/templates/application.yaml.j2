@@ -34,7 +34,7 @@ spec:
       - CreateNamespace=true
       # Per-operation timeout: prevents an ArgoCD sync from hanging forever on
       # a stuck resource (previously the health-gate could stall indefinitely).
-      - TimeoutSeconds=300
+      - TimeoutSeconds=900
     retry:
       limit: 10
       backoff:

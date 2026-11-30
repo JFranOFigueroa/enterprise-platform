@@ -54,33 +54,30 @@ spec:
           startupProbe:
             exec:
               command:
-                - pg_isready
-                - -U
-                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
-                - -d
-                - {{ .Values.postgresql.auth.database | quote }}
-            failureThreshold: 30
+                - /bin/sh
+                - -c
+                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+            failureThreshold: 60
             periodSeconds: 10
+            timeoutSeconds: 10
           readinessProbe:
             exec:
               command:
-                - pg_isready
-                - -U
-                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
-                - -d
-                - {{ .Values.postgresql.auth.database | quote }}
+                - /bin/sh
+                - -c
+                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
             periodSeconds: 5
             failureThreshold: 3
+            timeoutSeconds: 5
           livenessProbe:
             exec:
               command:
-                - pg_isready
-                - -U
-                - {{ .Values.secrets.dbUsername | default "postgres" | quote }}
-                - -d
-                - {{ .Values.postgresql.auth.database | quote }}
+                - /bin/sh
+                - -c
+                - 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
             periodSeconds: 15
             failureThreshold: 3
+            timeoutSeconds: 5
       volumes:
         {{- if .Values.postgresql.primary.initSql.enabled }}
         - name: init-sql

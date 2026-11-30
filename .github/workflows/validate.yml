@@ -366,8 +366,13 @@ jobs:
           grep -q '^callbacks_enabled = timer$' automation/ansible/ansible.cfg
           grep -q 'bash {{ repo_dest }}/tests/smoke/verify-deployment.sh' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh"' automation/ansible/run-ansible.sh
-          grep -q 'secrets.dbUsername | default "postgres"' applications/atom/templates/postgresql/statefulset.yaml
-          grep -q 'secrets.dbUsername | default "postgres"' applications/iumbit/templates/postgresql/statefulset.yaml
+          grep -q 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/atom/templates/postgresql/statefulset.yaml
+          grep -q 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/iumbit/templates/postgresql/statefulset.yaml
+          grep -q 'memory: 1Gi' applications/atom/values.yaml
+          grep -q 'memory: 1Gi' applications/iumbit/values-production.yaml
+          grep -q 'TimeoutSeconds=900' automation/ansible/roles/gitops/templates/application.yaml.j2
+          grep -q 'allowPrivilegeEscalation: true' platform/components/rke2/ingress-nginx-config.yaml
+          grep -q 'apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
           grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
           if grep -R -q -E '^[[:space:]]+{%' --include='*.j2' automation platform applications; then
             echo "indented Jinja tag found"

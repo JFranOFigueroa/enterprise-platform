@@ -16,11 +16,11 @@ postgresql:
       storageClassName: local-path
     resources:
       requests:
-        cpu: 50m #250m
-        memory: 128Mi #512Mi
+        cpu: 200m
+        memory: 512Mi
       limits:
-        cpu: 150m #"1"
-        memory: 256Mi #1Gi
+        cpu: "1"
+        memory: 1Gi
 
 backend:
   enabled: true
