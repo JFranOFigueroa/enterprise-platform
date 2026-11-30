@@ -513,16 +513,18 @@
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Wait for local-path-provisioner pod Ready (ArgoCD-owned)
-  ansible.builtin.shell: |
-    {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
-    wait --for=condition=Ready pod -l app=local-path-provisioner
-    -n local-path-storage --timeout=180s
-  register: lpp_wait
-  until: lpp_wait.rc == 0
+  ansible.builtin.command:
+    cmd: >
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
+      get pods -n local-path-storage -l app=local-path-provisioner
+      -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
+  register: lpp_ready
+  until: >-
+    lpp_ready.stdout_lines | length > 0 and
+    (lpp_ready.stdout_lines | reject('equalto', 'True') | list | length) == 0
   retries: 12
   delay: 10
   changed_when: false
-  failed_when: false
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -532,14 +534,14 @@
     {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} describe pod -n local-path-storage -l app=local-path-provisioner 2>&1 || true
   register: lpp_diag
   changed_when: false
-  when: lpp_wait.rc != 0
+  when: lpp_ready is failed
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Report local-path-provisioner diagnostics
   ansible.builtin.debug:
     msg: "{{ lpp_diag.stdout_lines }}"
-  when: lpp_wait.rc != 0
+  when: lpp_ready is failed
 
 - name: Wait for PriorityClass platform-high (ArgoCD-owned)
   ansible.builtin.shell: |
@@ -837,6 +839,31 @@
 - name: Final gate - show current state
   ansible.builtin.debug:
     msg: "{{ gate_status_report.stdout_lines }}"
+
+- name: Final gate - collect PostgreSQL diagnostics when degraded
+  ansible.builtin.shell: |
+    set +e
+    for sts in atom-postgresql iumbit-postgresql; do
+      echo "=== ${sts} statefulset ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get sts "${sts}" -o yaml
+      echo "=== ${sts} pods ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pods -l app.kubernetes.io/component=postgresql -o wide
+      echo "=== ${sts} current logs ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "sts/${sts}" -c postgresql --all-containers --tail=120
+      echo "=== ${sts} previous logs ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "sts/${sts}" -c postgresql --previous --all-containers --tail=120
+    done
+  register: postgres_gate_diag
+  changed_when: false
+  failed_when: false
+  when: "'health=Missing' in gate_status_report.stdout"
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Final gate - report PostgreSQL diagnostics
+  ansible.builtin.debug:
+    msg: "{{ postgres_gate_diag.stdout_lines | default([]) }}"
+  when: postgres_gate_diag is defined and not postgres_gate_diag.skipped | default(false)
 
 - name: Final gate - expected state convergence
   ansible.builtin.command:
