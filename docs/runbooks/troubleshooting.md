@@ -233,8 +233,32 @@ cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined
 **Fix aplicado en el repo:** los StatefulSets de ATOM e IUMBIT fijan
 `securityContext.runAsNonRoot=true`, `runAsUser=999`, `runAsGroup=999`,
 `fsGroup=999` y `fsGroupChangePolicy=OnRootMismatch`. El entrypoint arranca
-directamente como `postgres` y no llama a `gosu`, por lo que no depende del
-perfil AppArmor del host. No se debilita AppArmor ni se parchea el VPS.
+directamente como `postgres` y no llama a `gosu`, por lo que esa primera causa
+ya no se presenta. Para la señalización interna de PostgreSQL ver §6.2.
+
+---
+
+### 6.2. PostgreSQL 18: recovery completado pero `Ready` nunca llega (AppArmor signals)
+
+**Síntoma:** tras el fix non-root, el pod arranca `postgres`, escucha en
+`0.0.0.0:5432`, el log muestra `invalid record length ... expected at least 24,
+got 0` y `redo done`, pero `pg_isready` sigue sin responder y el readiness
+probe falla. `pg_controldata` reporta `Database cluster state: in crash
+recovery`. El proceso `postgres: startup` sigue vivo con CPU ~0.
+
+**Causa raíz verificada (2026-12-01):** el mismo kernel Ubuntu 7.0.0-43 con
+`kernel.apparmor_restrict_unprivileged_unconfined=1` etiqueta todos los procesos
+del pod como `cri-containerd.apparmor.d//&unconfined`. El perfil containerd
+niega señales (`SIGUSR1`, `SIGURG`) entre procesos del mismo contenedor.
+PostgreSQL necesita esas señales para despertar al checkpointer al final de
+recovery; el checkpoint `end-of-recovery immediate wait` se queda esperando el
+timeout de 5 minutos y el server nunca abre conexiones.
+
+**Fix aplicado en el repo:** los StatefulSets de ATOM e IUMBIT incluyen
+`securityContext.appArmorProfile.type: Unconfined` sólo en los pods de
+PostgreSQL. Es un aislamiento por pod, no un cambio global del host ni un
+parche manual en el VPS. Las señales internas vuelven a funcionar y el
+checkpoint de fin de recovery completa de inmediato. Requiere Kubernetes 1.30+.
 
 ---
 

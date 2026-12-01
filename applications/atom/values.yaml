@@ -11,6 +11,8 @@ postgresql:
     postgresPassword: postgres
     database: atom
   securityContext:
+    appArmorProfile:
+      type: Unconfined
     runAsNonRoot: true
     runAsUser: 999
     runAsGroup: 999
