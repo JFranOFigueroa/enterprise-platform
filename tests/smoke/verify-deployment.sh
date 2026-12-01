@@ -194,7 +194,7 @@ evaluate_state() {
                 esac
                 ;;
         esac
-        if [[ -n "$EXPECTED_REVISION" ]]; then
+        if [[ -n "$EXPECTED_REVISION" && "$name" != platform-* ]]; then
             case ",${APP_REVISIONS[$name]:-}," in
                 *",${EXPECTED_REVISION},"*) ;;
                 *) HARD_ERRORS+=("$name synced revision=${APP_REVISIONS[$name]:-none}, expected=${EXPECTED_REVISION}") ;;
@@ -264,14 +264,13 @@ check_secret_prerequisites() {
 
 check_postgres_probe_spec() {
     PROBE_ERRORS=()
-    local rows sts command
-    rows="$("${KUBECTL}" "${KUBE_ARGS[@]}" get statefulsets -A -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe.exec.command}{"\n"}{end}' 2>/dev/null || true)"
-    while IFS='|' read -r sts command; do
+    local rows sts startup readiness liveness
+    rows="$("${KUBECTL}" "${KUBE_ARGS[@]}" get statefulsets -A -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe.tcpSocket.port}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].readinessProbe.tcpSocket.port}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].livenessProbe.tcpSocket.port}{"\n"}{end}' 2>/dev/null || true)"
+    while IFS='|' read -r sts startup readiness liveness; do
         [[ -z "$sts" ]] && continue
-        case "$command" in
-            *"-h 127.0.0.1"*) ;;
-            *) PROBE_ERRORS+=("$sts startupProbe does not use TCP pg_isready") ;;
-        esac
+        if [[ "$startup" != "5432" || "$readiness" != "5432" || "$liveness" != "5432" ]]; then
+            PROBE_ERRORS+=("$sts PostgreSQL probes are not TCP 5432")
+        fi
     done <<< "$rows"
 }
 

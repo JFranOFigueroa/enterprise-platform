@@ -1087,7 +1087,11 @@
       repair_sync_result.status | default(0) == 400 and
       'another operation is already in progress' not in
       ((repair_sync_result.json | default({})).message | default(''))
-  until: repair_sync_result.status | default(0) in [200, 409]
+  until: >-
+    repair_sync_result.status | default(0) in [200, 409] or
+    (repair_sync_result.status | default(0) == 400 and
+     'another operation is already in progress' in
+     ((repair_sync_result.json | default({})).message | default('')))
   retries: "{{ repair_sync_retries | default(12) | int }}"
   delay: "{{ repair_sync_retry_delay | default(5) | int }}"
   when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)

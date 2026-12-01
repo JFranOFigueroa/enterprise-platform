@@ -394,7 +394,8 @@ jobs:
           grep -Fq 'APP_UNEXPECTED' tests/smoke/verify-deployment.sh
           grep -Fq -- '--allow-degraded' tests/smoke/verify-deployment.sh
           grep -Fq 'EP_KUBECTL' tests/smoke/verify-deployment.sh
-          grep -Fq 'TCP pg_isready' tests/smoke/verify-deployment.sh
+          grep -Fq 'startupProbe.tcpSocket.port' tests/smoke/verify-deployment.sh
+          grep -Fq 'platform-*' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' tests/smoke/verify-deployment.sh
           grep -Fq '.status.sync.revisions' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' automation/ansible/run-ansible.sh
