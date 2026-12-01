@@ -899,6 +899,43 @@
     repair_sync_apps: "{{ (stuck_sync_apps.split() + terminated_sync_apps.split()) | unique | join(' ') }}"
   when: repair_mode | bool
 
+- name: Repair | Resolve expected application revision
+  ansible.builtin.command:
+    cmd: git -C {{ repo_dest | quote }} rev-parse HEAD
+  register: repair_expected_revision
+  changed_when: false
+  failed_when: false
+  when: repair_mode | bool
+
+- name: Repair | Collect applications synced to an old revision
+  ansible.builtin.shell: |
+    set -eu
+    expected="{{ repair_expected_revision.stdout | trim }}"
+    [ -n "${expected}" ] || exit 0
+    rows="$(
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
+        get applications -n gitops \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.revision}{","}{range .status.sync.revisions[*]}{.}{","}{end}{"\n"}{end}' \
+        2>/dev/null || true
+    )"
+    [ -n "${rows}" ] || exit 0
+    printf '%s\n' "${rows}" | while IFS='|' read -r name revisions; do
+      [ -n "${name}" ] || continue
+      case "${name}" in platform-*) continue ;; esac
+      case ",${revisions}," in *",${expected},"*) continue ;; esac
+      printf '%s ' "${name}"
+    done
+  register: repair_revision_collect
+  changed_when: false
+  when: repair_mode | bool and repair_expected_revision.rc | default(1) == 0
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Add stale-revision applications to fresh sync list
+  ansible.builtin.set_fact:
+    repair_sync_apps: "{{ (repair_sync_apps.split() + repair_revision_collect.stdout.split()) | unique | join(' ') }}"
+  when: repair_mode | bool and repair_revision_collect is defined
+
 - name: Repair | Reuse ArgoCD admin password when available
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ tps_admin_pass }}"
@@ -1006,7 +1043,7 @@
     body: {}
     status_code: [200, 404, 400]
     validate_certs: false
-  loop: "{{ stuck_sync_apps.split() }}"
+  loop: "{{ repair_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
   register: repair_terminate_result
@@ -1016,13 +1053,13 @@
     - >-
       repair_terminate_result.status | default(0) == 400 and
       'No operation is in progress' not in (repair_terminate_result.json.message | default(''))
-  when: repair_mode | bool and (stuck_sync_apps | default('') | length > 0)
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
 
 - name: Repair | Wait for terminated ArgoCD operations to clear
   ansible.builtin.shell: |
     set -eu
     kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    apps="{{ stuck_sync_apps.split() | join(' ') }}"
+    apps="{{ repair_sync_apps.split() | join(' ') }}"
     [ -n "${apps}" ] || exit 0
     for app in ${apps}; do
       attempt=0
@@ -1042,7 +1079,7 @@
     done
   register: repair_operation_clear_wait
   changed_when: false
-  when: repair_mode | bool and (stuck_sync_apps | default('') | length > 0)
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 

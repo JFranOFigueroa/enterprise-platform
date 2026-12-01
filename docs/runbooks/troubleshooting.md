@@ -269,6 +269,23 @@ el puerto 5432 esté abierto y no crea sesiones PostgreSQL.
 
 ---
 
+### 6.3. PostgreSQL listo pero la base de la app no existe
+
+**Síntoma:** `pg_isready` acepta conexiones, pero los logs muestran
+`FATAL: database "atom" does not exist` o `database "iumbit" does not exist`,
+y `iumbit-liquibase` queda `Failed` con `PSQLException`.
+
+**Causa:** el primer `initdb` se interrumpió antes de crear la base. En arranques
+posteriores el entrypoint ve `PG_VERSION` y omite
+`/docker-entrypoint-initdb.d`, así que la base y el SQL inicial nunca se crean.
+
+**Fix aplicado en el repo:** cada chart incluye un Job `*-ensure-database` en
+wave 0/1 que espera a PostgreSQL, crea la base si falta y, para ATOM, ejecuta
+`01-init.sql` sólo si falta el schema `administration`. Es idempotente y corre
+antes de los componentes de la app.
+
+---
+
 ### 7. ArgoCD No Sincroniza
 
 **Causas posibles:**

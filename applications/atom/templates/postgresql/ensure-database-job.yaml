@@ -1,0 +1,70 @@
+{{- if .Values.postgresql.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "atom.fullname" . }}-ensure-database
+  labels:
+    {{- include "atom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: Force=true
+spec:
+  backoffLimit: 12
+  ttlSecondsAfterFinished: 604800
+  template:
+    metadata:
+      labels:
+        {{- include "atom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: postgresql
+    spec:
+      {{- with .Values.postgresql.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: OnFailure
+      containers:
+        - name: ensure-database
+          image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresql.auth.database | quote }}
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "atom.fullname" . }}-secrets
+                  key: DB_USERNAME
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "atom.fullname" . }}-secrets
+                  key: DB_PASSWORD
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              until pg_isready -h {{ include "atom.fullname" . }}-postgresql -U "$POSTGRES_USER" -d postgres; do sleep 2; done
+              export PGPASSWORD="$POSTGRES_PASSWORD"
+              if ! psql -h {{ include "atom.fullname" . }}-postgresql -U "$POSTGRES_USER" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$POSTGRES_DB'" | grep -qx 1; then
+                psql -v ON_ERROR_STOP=1 -h {{ include "atom.fullname" . }}-postgresql -U "$POSTGRES_USER" -d postgres -c "CREATE DATABASE \"$POSTGRES_DB\""
+              fi
+              {{- if and (hasKey .Values.postgresql.primary "initSql") (.Values.postgresql.primary.initSql.enabled) }}
+              if ! psql -h {{ include "atom.fullname" . }}-postgresql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT 1 FROM pg_namespace WHERE nspname = 'administration'" | grep -qx 1; then
+                psql -v ON_ERROR_STOP=1 -h {{ include "atom.fullname" . }}-postgresql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /init-sql/01-init.sql
+              fi
+              {{- end }}
+          {{- if and (hasKey .Values.postgresql.primary "initSql") (.Values.postgresql.primary.initSql.enabled) }}
+          volumeMounts:
+            - name: init-sql
+              mountPath: /init-sql
+              readOnly: true
+          {{- end }}
+      {{- if and (hasKey .Values.postgresql.primary "initSql") (.Values.postgresql.primary.initSql.enabled) }}
+      volumes:
+        - name: init-sql
+          configMap:
+            name: {{ default (printf "%s-init-sql" (include "atom.fullname" .)) .Values.postgresql.primary.initSql.configMapName }}
+      {{- end }}
+{{- end }}
