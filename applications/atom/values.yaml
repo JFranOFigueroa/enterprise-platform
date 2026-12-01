@@ -10,6 +10,12 @@ postgresql:
   auth:
     postgresPassword: postgres
     database: atom
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
   primary:
     persistence:
       enabled: true

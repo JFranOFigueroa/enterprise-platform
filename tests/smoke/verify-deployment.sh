@@ -161,7 +161,7 @@ collect_state() {
         APP_MESSAGES["$name"]="${message:-}"
         APP_CONDITIONS["$name"]="${conditions:-}"
         APP_REVISIONS["$name"]="${revision:-}"
-    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"|"}{.status.sync.revision}{"\n"}{end}' 2>/dev/null)
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"|"}{.status.sync.revision}{","}{range .status.sync.revisions[*]}{.}{","}{end}{"\n"}{end}' 2>/dev/null)
 
     while IFS='|' read -r name conditions; do
         [[ -z "$name" ]] && continue
@@ -194,8 +194,11 @@ evaluate_state() {
                 esac
                 ;;
         esac
-        if [[ -n "$EXPECTED_REVISION" && "${APP_REVISIONS[$name]:-}" != "$EXPECTED_REVISION" ]]; then
-            HARD_ERRORS+=("$name synced revision=${APP_REVISIONS[$name]:-none}, expected=${EXPECTED_REVISION}")
+        if [[ -n "$EXPECTED_REVISION" ]]; then
+            case ",${APP_REVISIONS[$name]:-}," in
+                *",${EXPECTED_REVISION},"*) ;;
+                *) HARD_ERRORS+=("$name synced revision=${APP_REVISIONS[$name]:-none}, expected=${EXPECTED_REVISION}") ;;
+            esac
         fi
         if [[ "${APP_SYNC[$name]}" != "Synced" || "${APP_HEALTH[$name]}" != "Healthy" ]]; then
             UNHEALTHY_APPS+=("$name (sync=${APP_SYNC[$name]}, health=${APP_HEALTH[$name]})")

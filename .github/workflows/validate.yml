@@ -396,9 +396,12 @@ jobs:
           grep -Fq 'EP_KUBECTL' tests/smoke/verify-deployment.sh
           grep -Fq 'TCP pg_isready' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' tests/smoke/verify-deployment.sh
+          grep -Fq '.status.sync.revisions' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' automation/ansible/run-ansible.sh
           grep -Fq -- '--allow-degraded' automation/ansible/run-ansible.sh
           grep -Fq 'Final gate - resolve expected revision' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'runAsNonRoot: true' applications/atom/values.yaml applications/iumbit/values.yaml
+          grep -Fq 'with .Values.postgresql.securityContext' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml

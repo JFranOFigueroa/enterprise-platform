@@ -209,6 +209,35 @@ kubectl delete pod postgresql-0 -n apps-dev
 
 ---
 
+### 6.1. PostgreSQL 18: startup probe falla sin logs (gosu/AppArmor)
+
+**Síntoma:** el pod queda `0/1 Running`, `kubectl logs` está vacío y el evento
+dice `Startup probe failed: 127.0.0.1:5432 - no response`. Dentro del pod,
+`ps aux` muestra PID 1 en `gosu postgres /usr/local/bin/docker-entrypoint.sh
+postgres` consumiendo ~100% de CPU, sin proceso `postgres` hijo y sin
+`PG_VERSION` en `PGDATA`.
+
+**Causa raíz verificada (2026-11-30):** en kernels Ubuntu 7.0.0-43 con
+`kernel.apparmor_restrict_unprivileged_unconfined=1`, containerd etiqueta los
+procesos como `cri-containerd.apparmor.d//&unconfined`. El perfil AppArmor
+predeterminado no permite señales entre hilos del mismo proceso; `gosu` 1.19
+(Go 1.24.6) se bloquea en `AllThreadsSyscall` antes de ejecutar `initdb`.
+
+**Diagnóstico (solo lectura):**
+```bash
+kubectl -n apps-production exec atom-postgresql-0 -c postgresql -- sh -c 'ps aux; cat /proc/1/attr/current'
+uname -a
+cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined
+```
+
+**Fix aplicado en el repo:** los StatefulSets de ATOM e IUMBIT fijan
+`securityContext.runAsNonRoot=true`, `runAsUser=999`, `runAsGroup=999`,
+`fsGroup=999` y `fsGroupChangePolicy=OnRootMismatch`. El entrypoint arranca
+directamente como `postgres` y no llama a `gosu`, por lo que no depende del
+perfil AppArmor del host. No se debilita AppArmor ni se parchea el VPS.
+
+---
+
 ### 7. ArgoCD No Sincroniza
 
 **Causas posibles:**
