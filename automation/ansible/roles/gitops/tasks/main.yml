@@ -813,7 +813,9 @@
 
 - name: Resolve verification profile
   ansible.builtin.set_fact:
-    verification_profile: "{{ 'local-lab' if target_environment == 'dev-local' else 'onprem-local' }}"
+    verification_profile: >-
+      {{ deployment_profile if deployment_profile in ['local-lab', 'onprem-ssh', 'onprem-local']
+         else ('local-lab' if target_environment == 'dev-local' else 'onprem-local') }}
     verification_timeout: "{{ (deployment_gate_retries | int) * (deployment_gate_delay | int) }}"
 
 - name: Repair | Probe ArgoCD application operations
@@ -824,6 +826,7 @@
   register: repair_apps_probe
   changed_when: false
   failed_when: false
+  when: repair_mode | bool
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -856,12 +859,14 @@
     done
   register: repair_stuck_collect
   changed_when: false
+  when: repair_mode | bool
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Set stale operation list
   ansible.builtin.set_fact:
     stuck_sync_apps: "{{ repair_stuck_collect.stdout | trim }}"
+  when: repair_mode | bool
 
 - name: Repair | Collect ArgoCD sync operations terminated by repair
   ansible.builtin.shell: |
@@ -882,21 +887,25 @@
     done
   register: repair_terminated_collect
   changed_when: false
+  when: repair_mode | bool
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Set terminated operation list
   ansible.builtin.set_fact:
     terminated_sync_apps: "{{ repair_terminated_collect.stdout | trim }}"
+  when: repair_mode | bool
 
 - name: Repair | Set applications needing fresh sync
   ansible.builtin.set_fact:
     repair_sync_apps: "{{ (stuck_sync_apps.split() + terminated_sync_apps.split()) | unique | join(' ') }}"
+  when: repair_mode | bool
 
 - name: Repair | Reuse ArgoCD admin password when available
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ tps_admin_pass }}"
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     tps_admin_pass is defined
   no_log: true
@@ -911,6 +920,7 @@
   failed_when: false
   no_log: true
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_pass is not defined
 
@@ -918,6 +928,7 @@
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ repair_admin_b64.stdout | b64decode }}"
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_b64.rc | default(1) == 0 and
     repair_admin_pass is not defined
@@ -930,6 +941,7 @@
       password is unavailable. Restore argocd-initial-admin-secret or provide
       an admin session token out-of-band, then re-run repair.
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_pass is not defined
 
@@ -937,6 +949,7 @@
   ansible.builtin.set_fact:
     repair_admin_token: "{{ tps_session.json.token }}"
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     tps_session is defined and tps_session.json is defined and
     tps_session.json.token is defined
@@ -957,6 +970,7 @@
   failed_when: false
   no_log: true
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined
 
@@ -967,6 +981,7 @@
       session could not be created. Check the API endpoint {{ argocd_api_url }}
       and the admin password, then re-run repair.
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined and
     (repair_admin_session.json is not defined or repair_admin_session.json.token is not defined)
@@ -975,6 +990,7 @@
   ansible.builtin.set_fact:
     repair_admin_token: "{{ repair_admin_session.json.token }}"
   when: >-
+    repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_token is not defined and
     repair_admin_session.json is defined and
@@ -1002,7 +1018,35 @@
     - >-
       repair_terminate_result.status | default(0) == 400 and
       'No operation is in progress' not in (repair_terminate_result.json.message | default(''))
-  when: stuck_sync_apps | default('') | length > 0
+  when: repair_mode | bool and (stuck_sync_apps | default('') | length > 0)
+
+- name: Repair | Wait for terminated ArgoCD operations to clear
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    apps="{{ stuck_sync_apps.split() | join(' ') }}"
+    [ -n "${apps}" ] || exit 0
+    for app in ${apps}; do
+      attempt=0
+      while [ "${attempt}" -lt {{ repair_operation_clear_retries | default(24) | int }} ]; do
+        state="$(${kubectl_bin} -n gitops get application "${app}" -o jsonpath='{.operation}{"|"}{.status.operationState.phase}' 2>/dev/null || true)"
+        operation="${state%%|*}"
+        if [ -z "${operation}" ]; then
+          break
+        fi
+        attempt=$((attempt + 1))
+        [ "${attempt}" -lt {{ repair_operation_clear_retries | default(24) | int }} ] || {
+          echo "operation for ${app} did not clear (phase=${state#*|})" >&2
+          exit 1
+        }
+        sleep {{ repair_operation_clear_delay | default(5) | int }}
+      done
+    done
+  register: repair_operation_clear_wait
+  changed_when: false
+  when: repair_mode | bool and (stuck_sync_apps | default('') | length > 0)
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Hard refresh applications with terminated operations
   ansible.builtin.command:
@@ -1015,7 +1059,7 @@
   loop: "{{ repair_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
-  when: repair_sync_apps | default('') | length > 0
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -1032,14 +1076,23 @@
       appNamespace: gitops
       prune: true
       dryRun: false
-    status_code: [200, 409]
+    status_code: [200, 409, 400]
     validate_certs: false
   loop: "{{ repair_sync_apps.split() }}"
   loop_control:
     label: "{{ item }}"
+  register: repair_sync_result
   changed_when: true
-  no_log: true
-  when: repair_sync_apps | default('') | length > 0
+  failed_when:
+    - repair_sync_result.status | default(0) not in [200, 409, 400]
+    - >-
+      repair_sync_result.status | default(0) == 400 and
+      'another operation is already in progress' not in
+      ((repair_sync_result.json | default({})).message | default(''))
+  until: repair_sync_result.status | default(0) in [200, 409]
+  retries: "{{ repair_sync_retries | default(12) | int }}"
+  delay: "{{ repair_sync_retry_delay | default(5) | int }}"
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
 
 - name: Repair | Wait for fresh ArgoCD sync operations
   ansible.builtin.shell: |
@@ -1063,14 +1116,14 @@
     done
   register: repair_fresh_sync_wait
   changed_when: false
-  when: repair_sync_apps | default('') | length > 0
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Report repaired ArgoCD sync operations
   ansible.builtin.debug:
     msg: "Repaired ArgoCD sync operations; refreshed and re-synced: {{ repair_sync_apps }} (terminated: {{ stuck_sync_apps }})"
-  when: repair_sync_apps | default('') | length > 0
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
 
 - name: Repair | Replace StatefulSet pods stuck on an old revision
   ansible.builtin.shell: |
@@ -1095,6 +1148,7 @@
     done
   register: repair_stale_statefulset_pods
   changed_when: repair_stale_statefulset_pods.stdout | length > 0
+  when: repair_mode | bool
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -1108,15 +1162,27 @@
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} annotate "$appset" -n gitops argocd.argoproj.io/refresh=hard --overwrite || true
     done
   changed_when: false
-  when: repair_hard_refresh | default(false) | bool
+  when: repair_mode | bool and (repair_hard_refresh | default(false) | bool)
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Final gate - resolve expected revision
+  ansible.builtin.command:
+    cmd: git -C {{ repo_dest | quote }} rev-parse HEAD
+  register: expected_revision_probe
+  changed_when: false
+  failed_when: false
+
+- name: Final gate - set expected revision
+  ansible.builtin.set_fact:
+    deployment_revision: "{{ expected_revision_probe.stdout | trim if expected_revision_probe.rc == 0 else '' }}"
 
 - name: Final gate - report current state
   ansible.builtin.command:
     cmd: >
       bash {{ repo_dest }}/tests/smoke/verify-deployment.sh
       --profile {{ verification_profile }}
+      {% if deployment_revision | default('') | length > 0 %}--expected-revision {{ deployment_revision }}{% endif %}
       --report-only
   register: gate_status_report
   changed_when: false
@@ -1142,10 +1208,14 @@
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pods -l app.kubernetes.io/component=postgresql -o wide
       echo "=== ${sts} claims ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pvc -l app.kubernetes.io/component=postgresql
+      echo "=== ${sts} template probe ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get sts "${sts}" -o jsonpath='{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe.exec.command}{"\n"}'
     done
     for pod in atom-postgresql-0 iumbit-postgresql-0; do
       echo "=== ${pod} describe ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production describe pod "${pod}"
+      echo "=== ${pod} live probe ==="
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pod "${pod}" -o jsonpath='STARTUP={.spec.containers[?(@.name=="postgresql")].startupProbe.exec.command}{"\n"}READINESS={.spec.containers[?(@.name=="postgresql")].readinessProbe.exec.command}{"\n"}'
       echo "=== ${pod} current logs ==="
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --tail=120
       echo "=== ${pod} previous logs ==="
@@ -1156,7 +1226,14 @@
   register: postgres_gate_diag
   changed_when: false
   failed_when: false
-  when: "'health=Missing' in gate_status_report.stdout"
+  when: >-
+    'STATUS: DEGRADED' in gate_status_report.stdout or
+    'health=Missing' in gate_status_report.stdout or
+    'health=Degraded' in gate_status_report.stdout or
+    'health=Progressing' in gate_status_report.stdout or
+    'SyncError' in gate_status_report.stdout or
+    'synced revision=' in gate_status_report.stderr | default('') or
+    'startupProbe does not use TCP pg_isready' in gate_status_report.stderr | default('')
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -1170,6 +1247,7 @@
     cmd: >
       bash {{ repo_dest }}/tests/smoke/verify-deployment.sh
       --profile {{ verification_profile }}
+      {% if deployment_revision | default('') | length > 0 %}--expected-revision {{ deployment_revision }}{% endif %}
       --timeout {{ verification_timeout }}
       --interval {{ deployment_gate_delay }}
   changed_when: false

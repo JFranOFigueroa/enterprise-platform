@@ -3,6 +3,7 @@ argocd_version: "7.3.0"
 argocd_namespace: gitops
 argocd_chart_repo: https://argoproj.github.io/argo-helm
 argocd_api_url: "https://127.0.0.1:30443"
+deployment_profile: ""
 
 # Paths
 # project_root: passed via --extra-vars from run-ansible.sh (auto-detected)
@@ -16,6 +17,11 @@ repo_clone_dest: /opt/enterprise-platform
 applications: []
 repair_app: ""
 repair_hard_refresh: false
+repair_mode: false
+repair_operation_clear_retries: 24
+repair_operation_clear_delay: 5
+repair_sync_retries: 12
+repair_sync_retry_delay: 5
 
 # Convergence gate budget (single gate in tests/smoke/verify-deployment.sh).
 # A first-time production deploy pulls dozens of images (kube-prometheus-stack,

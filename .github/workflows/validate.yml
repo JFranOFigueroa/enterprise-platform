@@ -390,13 +390,30 @@ jobs:
           grep -q 'Content-Type: application/json' automation/ansible/roles/gitops/tasks/main.yml
           grep -Fq 'executable = /bin/bash' automation/ansible/ansible.cfg
           grep -q 'effective_app_secrets' automation/ansible/roles/gitops/templates/application.yaml.j2
-          grep -Fq 'Error=True' tests/smoke/verify-deployment.sh
+          grep -Fq 'ErrorOccurred=True' tests/smoke/verify-deployment.sh
+          grep -Fq 'APP_UNEXPECTED' tests/smoke/verify-deployment.sh
+          grep -Fq -- '--allow-degraded' tests/smoke/verify-deployment.sh
+          grep -Fq 'EP_KUBECTL' tests/smoke/verify-deployment.sh
+          grep -Fq 'TCP pg_isready' tests/smoke/verify-deployment.sh
+          grep -Fq -- '--expected-revision' tests/smoke/verify-deployment.sh
+          grep -Fq -- '--expected-revision' automation/ansible/run-ansible.sh
+          grep -Fq -- '--allow-degraded' automation/ansible/run-ansible.sh
+          grep -Fq 'Final gate - resolve expected revision' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
           grep -Fq 'pg checks' automation/ansible/roles/gitops/tasks/main.yml
           grep -Fq 'appNamespace: gitops' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'status_code: [200, 409]' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'status_code: [200, 409, 400]' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Wait for terminated ArgoCD operations to clear' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'another operation is already in progress' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'repair_mode: false' automation/ansible/roles/gitops/defaults/main.yml
+          grep -Fq 'repair_mode: true' automation/ansible/playbooks/repair.yml
+          grep -Fq 'when: repair_mode | bool' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'deployment_profile' automation/ansible/run-ansible.sh
+          grep -Fq 'deployment_profile' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'STATUS: DEGRADED' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'live probe' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Report repaired ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Replace StatefulSet pods stuck on an old revision' automation/ansible/roles/gitops/tasks/main.yml
           if grep -q '<<<' automation/ansible/roles/gitops/tasks/main.yml; then

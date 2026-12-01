@@ -15,6 +15,8 @@ KUBECONFIG_PATH=""
 TIMEOUT=1800
 INTERVAL=10
 REPORT_ONLY=false
+ALLOW_DEGRADED=false
+EXPECTED_REVISION=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -42,9 +44,17 @@ while [[ $# -gt 0 ]]; do
             REPORT_ONLY=true
             shift
             ;;
+        --allow-degraded)
+            ALLOW_DEGRADED=true
+            shift
+            ;;
+        --expected-revision)
+            EXPECTED_REVISION="$2"
+            shift 2
+            ;;
         *)
             echo "ERROR: unknown argument: $1" >&2
-            echo "Usage: $0 [--profile <name>] [--expected-file <path>] [--kubeconfig <path>] [--timeout <sec>] [--interval <sec>] [--report-only]" >&2
+            echo "Usage: $0 [--profile <name>] [--expected-file <path>] [--kubeconfig <path>] [--timeout <sec>] [--interval <sec>] [--report-only] [--allow-degraded] [--expected-revision <sha>]" >&2
             exit 2
             ;;
     esac
@@ -66,14 +76,22 @@ if [[ ! -f "$EXPECTED_APPS_FILE" ]]; then
     echo "ERROR: contract not found: ${EXPECTED_APPS_FILE}" >&2
     exit 2
 fi
+if [[ -z "$EXPECTED_SETS_FILE" || ! -f "$EXPECTED_SETS_FILE" ]]; then
+    echo "ERROR: ApplicationSet contract not found: ${EXPECTED_SETS_FILE:-none}" >&2
+    exit 2
+fi
 
 KUBECTL=""
-for candidate in /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/kubectl /usr/bin/kubectl; do
-    if [[ -x "$candidate" ]]; then
-        KUBECTL="$candidate"
-        break
-    fi
-done
+if [[ -n "${EP_KUBECTL:-}" ]]; then
+    KUBECTL="$EP_KUBECTL"
+else
+    for candidate in /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/kubectl /usr/bin/kubectl; do
+        if [[ -x "$candidate" ]]; then
+            KUBECTL="$candidate"
+            break
+        fi
+    done
+fi
 if [[ -z "$KUBECTL" ]]; then
     if command -v kubectl >/dev/null 2>&1; then
         KUBECTL="$(command -v kubectl)"
@@ -116,7 +134,8 @@ while IFS= read -r entry; do
     EXPECTED_SETS+=("$entry")
 done < <(read_contract "$EXPECTED_SETS_FILE")
 
-declare -A APP_SYNC APP_HEALTH APP_OPERATION APP_CONDITIONS APP_DELETION APP_MESSAGES SET_CONDITIONS
+declare -A APP_SYNC APP_HEALTH APP_OPERATION APP_CONDITIONS APP_DELETION APP_MESSAGES APP_REVISIONS SET_CONDITIONS
+APP_UNEXPECTED=()
 
 collect_state() {
     APP_SYNC=()
@@ -125,10 +144,12 @@ collect_state() {
     APP_CONDITIONS=()
     APP_DELETION=()
     APP_MESSAGES=()
+    APP_REVISIONS=()
     SET_CONDITIONS=()
+    APP_UNEXPECTED=()
 
-    local row name sync health operation deletion message conditions
-    while IFS='|' read -r name sync health operation deletion message conditions; do
+    local row name sync health operation deletion message conditions revision
+    while IFS='|' read -r name sync health operation deletion message conditions revision; do
         [[ -z "$name" ]] && continue
         case "$name" in
             app-of-apps|app-of-platform) continue ;;
@@ -139,7 +160,8 @@ collect_state() {
         APP_DELETION["$name"]="${deletion:-}"
         APP_MESSAGES["$name"]="${message:-}"
         APP_CONDITIONS["$name"]="${conditions:-}"
-    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' 2>/dev/null)
+        APP_REVISIONS["$name"]="${revision:-}"
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"|"}{.status.sync.revision}{"\n"}{end}' 2>/dev/null)
 
     while IFS='|' read -r name conditions; do
         [[ -z "$name" ]] && continue
@@ -172,6 +194,9 @@ evaluate_state() {
                 esac
                 ;;
         esac
+        if [[ -n "$EXPECTED_REVISION" && "${APP_REVISIONS[$name]:-}" != "$EXPECTED_REVISION" ]]; then
+            HARD_ERRORS+=("$name synced revision=${APP_REVISIONS[$name]:-none}, expected=${EXPECTED_REVISION}")
+        fi
         if [[ "${APP_SYNC[$name]}" != "Synced" || "${APP_HEALTH[$name]}" != "Healthy" ]]; then
             UNHEALTHY_APPS+=("$name (sync=${APP_SYNC[$name]}, health=${APP_HEALTH[$name]})")
         fi
@@ -183,7 +208,7 @@ evaluate_state() {
             continue
         fi
         case "${SET_CONDITIONS[$name]}" in
-            *Error=True*) FAILED_SETS+=("$name (${SET_CONDITIONS[$name]})") ;;
+            *ErrorOccurred=True*|*Error=True*) FAILED_SETS+=("$name (${SET_CONDITIONS[$name]})") ;;
         esac
     done
 
@@ -195,6 +220,10 @@ evaluate_state() {
                 [[ "$name" == "$expected" ]] && found=true && break
             done
             if [[ "$found" == "false" ]]; then
+                APP_UNEXPECTED+=("$name")
+                if [[ "${APP_SYNC[$name]}" != "Synced" || "${APP_HEALTH[$name]}" != "Healthy" ]]; then
+                    UNHEALTHY_APPS+=("unexpected ${name} (sync=${APP_SYNC[$name]}, health=${APP_HEALTH[$name]})")
+                fi
                 case ",${APP_CONDITIONS[$name]:-}," in
                     *,ComparisonError,*) HARD_ERRORS+=("$name reports ${APP_CONDITIONS[$name]}") ;;
                     *,SyncError,*)
@@ -230,18 +259,38 @@ check_secret_prerequisites() {
     done
 }
 
+check_postgres_probe_spec() {
+    PROBE_ERRORS=()
+    local rows sts command
+    rows="$("${KUBECTL}" "${KUBE_ARGS[@]}" get statefulsets -A -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe.exec.command}{"\n"}{end}' 2>/dev/null || true)"
+    while IFS='|' read -r sts command; do
+        [[ -z "$sts" ]] && continue
+        case "$command" in
+            *"-h 127.0.0.1"*) ;;
+            *) PROBE_ERRORS+=("$sts startupProbe does not use TCP pg_isready") ;;
+        esac
+    done <<< "$rows"
+}
+
 print_report() {
     local name
     echo "[verify-deployment] Application status:"
     for name in "${EXPECTED_APPS[@]}"; do
-        printf "  %-58s sync=%-12s health=%-10s operation=%-12s conditions=%s message=%s\n" \
+        printf "  %-58s sync=%-12s health=%-10s operation=%-12s revision=%.12s conditions=%s message=%s\n" \
             "$name" \
             "${APP_SYNC[$name]:-MISSING}" \
             "${APP_HEALTH[$name]:-MISSING}" \
             "${APP_OPERATION[$name]:-none}" \
+            "${APP_REVISIONS[$name]:-none}" \
             "${APP_CONDITIONS[$name]:-none}" \
             "${APP_MESSAGES[$name]:-none}"
     done
+    if [[ ${#APP_UNEXPECTED[@]} -gt 0 ]]; then
+        echo "[verify-deployment] Unexpected Applications:"
+        for name in "${APP_UNEXPECTED[@]}"; do
+            printf "  %-58s sync=%-12s health=%-10s\n" "$name" "${APP_SYNC[$name]:-MISSING}" "${APP_HEALTH[$name]:-MISSING}"
+        done
+    fi
     if [[ ${#EXPECTED_SETS[@]} -gt 0 ]]; then
         echo "[verify-deployment] ApplicationSet status:"
         for name in "${EXPECTED_SETS[@]}"; do
@@ -256,7 +305,7 @@ print_report() {
 
 print_failures() {
     local item
-    for item in "${MISSING_APPS[@]:-}" "${UNHEALTHY_APPS[@]:-}" "${MISSING_SETS[@]:-}" "${FAILED_SETS[@]:-}" "${SECRET_ERRORS[@]:-}" "${HARD_ERRORS[@]:-}"; do
+    for item in "${MISSING_APPS[@]:-}" "${UNHEALTHY_APPS[@]:-}" "${MISSING_SETS[@]:-}" "${FAILED_SETS[@]:-}" "${SECRET_ERRORS[@]:-}" "${PROBE_ERRORS[@]:-}" "${HARD_ERRORS[@]:-}"; do
         [[ -z "$item" ]] && continue
         echo "  - $item" >&2
     done
@@ -268,6 +317,7 @@ is_converged() {
        ${#MISSING_SETS[@]} -eq 0 &&
        ${#FAILED_SETS[@]} -eq 0 &&
        ${#SECRET_ERRORS[@]} -eq 0 &&
+       ${#PROBE_ERRORS[@]} -eq 0 &&
        ${#HARD_ERRORS[@]} -eq 0 ]]
 }
 
@@ -277,16 +327,20 @@ while true; do
     collect_state
     evaluate_state
     check_secret_prerequisites
+    check_postgres_probe_spec
 
     if [[ "$REPORT_ONLY" == "true" ]]; then
         print_report
         if is_converged; then
             echo "[verify-deployment] STATUS: OK"
-        else
-            echo "[verify-deployment] STATUS: DEGRADED"
-            print_failures
+            exit 0
         fi
-        exit 0
+        echo "[verify-deployment] STATUS: DEGRADED"
+        print_failures
+        if [[ "$ALLOW_DEGRADED" == "true" ]]; then
+            exit 0
+        fi
+        exit 1
     fi
 
     if is_converged; then

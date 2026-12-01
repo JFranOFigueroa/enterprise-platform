@@ -1,7 +1,7 @@
 # Deuda de seguridad conocida
 
 > Estado: documentada, no resuelta en esta intervención.
-> Última actualización: 2026-11-18
+> Última actualización: 2026-11-30
 
 Este registro existe para hacer visible la deuda sin alterar credenciales. Por
 decisión explícita del owner, **no se rotan PATs, tokens ni contraseñas** como
@@ -18,6 +18,8 @@ cual.
 | SEC-004 | Histórico Git | Existen archivos `.env` históricos y defaults débiles en commits anteriores. | No se reescribe historia en esta intervención; rotar cualquier credencial que aún esté vigente. |
 | SEC-005 | Artefactos temporales | Las applications generadas contienen secretos en manifests temporales. | La implementación actual usa permisos restrictivos y limpieza al finalizar; verificar en cada ejecución. |
 | SEC-006 | Grafana | El secret `grafana-admin` puede crearse con password por defecto si no se configura `grafana_admin_password`. | Definir el valor real en `secrets.yml` antes de despliegues productivos. |
+| SEC-007 | ATOM | Defaults débiles de PostgreSQL trackeados en `applications/atom/app_vars/atom-production.yml` y `applications/atom/ATOM_OLD_INFRA/.env`. No se rotaron por decisión del owner. | Confirmar si siguen vigentes; si lo están, rotar fuera de esta intervención y migrar a `app_vars/` gitignored. |
+| SEC-008 | TPS | El ingress de producción de TPS puede quedar expuesto sin autenticación (`applications/tenant-provisioning/values-production.yaml`). | Decidir entre uso interno únicamente o habilitar ingress con TLS, auth/IP allowlist y token dedicado. |
 
 ## Controles aplicados en esta intervención
 

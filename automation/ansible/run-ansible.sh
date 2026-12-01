@@ -273,14 +273,20 @@ case "$PROFILE" in
         ;;
 esac
 
+VERIFY_REVISION_ARGS=()
+if DEPLOY_REVISION="$(git -C "$PROJECT_ROOT" rev-parse HEAD 2>/dev/null)"; then
+    VERIFY_REVISION_ARGS+=("--expected-revision" "$DEPLOY_REVISION")
+fi
+
 if [[ "$COMMAND" == "status" ]]; then
-    VERIFY_ARGS+=("--report-only")
+    VERIFY_ARGS+=("--report-only" "--allow-degraded")
     COMMAND="verify"
 fi
 
 if [[ "$COMMAND" == "verify" ]]; then
     exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" \
         --profile "$PROFILE" \
+        "${VERIFY_REVISION_ARGS[@]}" \
         "${VERIFY_ARGS[@]}"
 fi
 
@@ -340,6 +346,9 @@ fi
 if [[ -n "$TARGET_ENV" ]]; then
     PLAYBOOK_ARGS+=("--extra-vars" "target_environment=${TARGET_ENV}")
 fi
+if [[ -n "$PROFILE" ]]; then
+    PLAYBOOK_ARGS+=("--extra-vars" "deployment_profile=${PROFILE}")
+fi
 
 RUN_VERIFY=false
 FILTERED_ARGS=()
@@ -365,9 +374,9 @@ if [[ "$RUN_VERIFY" == "true" ]]; then
         echo "[run-ansible.sh] Playbook failed (rc=${PLAYBOOK_RC}), skipping verification" >&2
     else
         if [[ -n "$PROFILE" ]]; then
-            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" --profile "$PROFILE" "${VERIFY_ARGS[@]}"
+            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" --profile "$PROFILE" "${VERIFY_REVISION_ARGS[@]}" "${VERIFY_ARGS[@]}"
         else
-            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" "${VERIFY_ARGS[@]}"
+            bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh" "${VERIFY_REVISION_ARGS[@]}" "${VERIFY_ARGS[@]}"
         fi
         VERIFY_RC=$?
         if [[ "$VERIFY_RC" -ne 0 ]]; then

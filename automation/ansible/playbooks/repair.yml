@@ -2,6 +2,8 @@
 - name: Reconcile GitOps state on an existing cluster
   hosts: rke2_servers[0]
   become: true
+  vars:
+    repair_mode: true
   roles:
     - role: gitops
       tags: [gitops, argocd, repair]
