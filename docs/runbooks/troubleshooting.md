@@ -260,6 +260,13 @@ PostgreSQL. Es un aislamiento por pod, no un cambio global del host ni un
 parche manual en el VPS. Las señales internas vuelven a funcionar y el
 checkpoint de fin de recovery completa de inmediato. Requiere Kubernetes 1.30+.
 
+Además, los tres probes (`startup`, `readiness` y `liveness`) usan `tcpSocket`
+en vez de `exec pg_isready`. Con AppArmor bloqueando señales, cada `pg_isready`
+dejaba un backend en `authentication` esperando indefinidamente; en ~25 minutos se
+agotaban los 100 slots de `max_connections` y el servidor ya no podía aceptar
+ni siquiera la conexión del probe. Con `tcpSocket`, el probe sólo comprueba que
+el puerto 5432 esté abierto y no crea sesiones PostgreSQL.
+
 ---
 
 ### 7. ArgoCD No Sincroniza

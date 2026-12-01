@@ -403,6 +403,8 @@ jobs:
           grep -Fq 'runAsNonRoot: true' applications/atom/values.yaml applications/iumbit/values.yaml
           grep -Fq 'type: Unconfined' applications/atom/values.yaml applications/iumbit/values.yaml
           grep -Fq 'with .Values.postgresql.securityContext' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
+          grep -Fq 'tcpSocket:' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
+          ! grep -Fq 'pg_isready -h 127.0.0.1' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
