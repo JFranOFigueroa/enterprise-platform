@@ -284,6 +284,10 @@ wave 0/1 que espera a PostgreSQL, crea la base si falta y, para ATOM, ejecuta
 `01-init.sql` sólo si falta el schema `administration`. Es idempotente y corre
 antes de los componentes de la app.
 
+Nota: durante `repair`, ArgoCD `automated.selfHeal` se deshabilita
+temporalmente para que no recreate operaciones mientras se cancela la anterior;
+se restaura automáticamente después de disparar el sync nuevo.
+
 ---
 
 ### 7. ArgoCD No Sincroniza

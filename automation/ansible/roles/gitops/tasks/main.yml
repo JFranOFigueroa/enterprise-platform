@@ -1032,6 +1032,23 @@
     repair_admin_session.json.token is defined
   no_log: true
 
+- name: Repair | Disable automated sync for repaired applications
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    for app in {{ repair_sync_apps.split() | join(' ') }}; do
+      automated="$(${kubectl_bin} -n gitops get application "${app}" -o jsonpath='{.spec.syncPolicy.automated}' 2>/dev/null || true)"
+      [ -n "${automated}" ] || continue
+      ${kubectl_bin} -n gitops patch application "${app}" --type=json \
+        -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]' >/dev/null
+      printf '%s|%s\n' "${app}" "${automated}"
+    done
+  register: repair_automated_backup
+  changed_when: repair_automated_backup.stdout | length > 0
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Repair | Terminate stuck ArgoCD sync operations
   ansible.builtin.uri:
     url: "{{ argocd_api_url }}/api/v1/applications/{{ item }}/operation"
@@ -1132,6 +1149,23 @@
   retries: "{{ repair_sync_retries | default(12) | int }}"
   delay: "{{ repair_sync_retry_delay | default(5) | int }}"
   when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
+
+- name: Repair | Restore automated sync for repaired applications
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    backups="{{ repair_automated_backup.stdout | default('') | trim }}"
+    [ -n "${backups}" ] || exit 0
+    printf '%s\n' "${backups}" | while IFS='|' read -r app automated; do
+      [ -n "${app}" ] && [ -n "${automated}" ] || continue
+      patch="{\"spec\":{\"syncPolicy\":{\"automated\":${automated}}}}"
+      ${kubectl_bin} -n gitops patch application "${app}" --type=merge -p "${patch}" >/dev/null
+    done
+  register: repair_automated_restore
+  changed_when: repair_automated_restore.rc == 0 and (repair_automated_backup.stdout | default('') | length > 0)
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair | Wait for fresh ArgoCD sync operations
   ansible.builtin.shell: |

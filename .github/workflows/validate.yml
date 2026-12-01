@@ -408,6 +408,8 @@ jobs:
           ! grep -Fq 'pg_isready -h 127.0.0.1' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
           grep -Fq 'CREATE DATABASE' applications/atom/templates/postgresql/ensure-database-job.yaml applications/iumbit/templates/postgresql/ensure-database-job.yaml
           grep -Fq 'Repair | Collect applications synced to an old revision' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'Repair | Disable automated sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'Repair | Restore automated sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
           grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
