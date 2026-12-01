@@ -818,6 +818,69 @@
          else ('local-lab' if target_environment == 'dev-local' else 'onprem-local') }}
     verification_timeout: "{{ (deployment_gate_retries | int) * (deployment_gate_delay | int) }}"
 
+- name: Repair | Replace StatefulSet pods stuck on an old revision
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    namespace=apps-production
+    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
+    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.currentRevision}{" "}{.status.updateRevision}{"\n"}{end}')
+    printf '%s\n' "${revisions}" | while read -r sts current update; do
+      [ -n "${sts}" ] || continue
+      [ -n "${current}" ] && [ -n "${update}" ] || continue
+      [ "${current}" != "${update}" ] || continue
+      pods=$(${kubectl_bin} -n "${namespace}" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.controller-revision-hash}{" "}{.metadata.ownerReferences[0].name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}')
+      printf '%s\n' "${pods}" | while read -r pod rev owner deleting; do
+        [ -n "${pod}" ] || continue
+        [ "${owner}" = "${sts}" ] || continue
+        [ -z "${deleting}" ] || continue
+        [ -n "${rev}" ] && [ "${rev}" != "${update}" ] || continue
+        ${kubectl_bin} -n "${namespace}" delete pod "${pod}" --wait=false
+        echo "deleted stale StatefulSet pod ${pod} for ${sts}"
+      done
+    done
+  register: repair_stale_statefulset_pods
+  changed_when: repair_stale_statefulset_pods.stdout | length > 0
+  when: repair_mode | bool
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Wait for StatefulSet pods on updated revision
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    namespace=apps-production
+    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
+    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.currentRevision}{" "}{.status.updateRevision}{"\n"}{end}')
+    printf '%s\n' "${revisions}" | while read -r sts current update; do
+      [ -n "${sts}" ] || continue
+      [ -n "${update}" ] || continue
+      attempt=0
+      while [ "${attempt}" -lt {{ repair_statefulset_rollout_retries | default(36) | int }} ]; do
+        status="$(${kubectl_bin} -n "${namespace}" get sts "${sts}" -o jsonpath='{.status.currentRevision}{"|"}{.status.readyReplicas}{"|"}{.spec.replicas}' 2>/dev/null || true)"
+        actual="${status%%|*}"
+        rest="${status#*|}"
+        ready="${rest%%|*}"
+        desired="${rest#*|}"
+        [ -n "${ready}" ] || ready=0
+        [ -n "${desired}" ] || desired=1
+        if [ "${actual}" = "${update}" ] && [ "${ready}" = "${desired}" ]; then
+          break
+        fi
+        attempt=$((attempt + 1))
+        [ "${attempt}" -lt {{ repair_statefulset_rollout_retries | default(36) | int }} ] || {
+          echo "statefulset ${sts} did not converge (current=${actual}, update=${update}, ready=${ready}/${desired})" >&2
+          exit 1
+        }
+        sleep {{ repair_statefulset_rollout_delay | default(10) | int }}
+      done
+    done
+  register: repair_statefulset_rollout_wait
+  changed_when: false
+  when: repair_mode | bool
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Repair | Probe ArgoCD application operations
   ansible.builtin.command:
     cmd: >
@@ -1124,33 +1187,6 @@
   ansible.builtin.debug:
     msg: "Repaired ArgoCD sync operations; refreshed and re-synced: {{ repair_sync_apps }} (terminated: {{ stuck_sync_apps }})"
   when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
-
-- name: Repair | Replace StatefulSet pods stuck on an old revision
-  ansible.builtin.shell: |
-    set -eu
-    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    namespace=apps-production
-    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
-    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.currentRevision}{" "}{.status.updateRevision}{"\n"}{end}')
-    printf '%s\n' "${revisions}" | while read -r sts current update; do
-      [ -n "${sts}" ] || continue
-      [ -n "${current}" ] && [ -n "${update}" ] || continue
-      [ "${current}" != "${update}" ] || continue
-      pods=$(${kubectl_bin} -n "${namespace}" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.controller-revision-hash}{" "}{.metadata.ownerReferences[0].name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}')
-      printf '%s\n' "${pods}" | while read -r pod rev owner deleting; do
-        [ -n "${pod}" ] || continue
-        [ "${owner}" = "${sts}" ] || continue
-        [ -z "${deleting}" ] || continue
-        [ -n "${rev}" ] && [ "${rev}" != "${update}" ] || continue
-        ${kubectl_bin} -n "${namespace}" delete pod "${pod}" --wait=false
-        echo "deleted stale StatefulSet pod ${pod} for ${sts}"
-      done
-    done
-  register: repair_stale_statefulset_pods
-  changed_when: repair_stale_statefulset_pods.stdout | length > 0
-  when: repair_mode | bool
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
 - name: Repair - hard refresh ArgoCD objects
   ansible.builtin.shell: |

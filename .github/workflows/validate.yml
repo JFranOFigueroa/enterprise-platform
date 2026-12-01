@@ -419,6 +419,8 @@ jobs:
           grep -Fq 'live probe' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Report repaired ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
           grep -q 'Repair | Replace StatefulSet pods stuck on an old revision' automation/ansible/roles/gitops/tasks/main.yml
+          grep -q 'Repair | Wait for StatefulSet pods on updated revision' automation/ansible/roles/gitops/tasks/main.yml
+          grep -Fq 'repair_statefulset_rollout_retries' automation/ansible/roles/gitops/defaults/main.yml
           if grep -q '<<<' automation/ansible/roles/gitops/tasks/main.yml; then
             echo 'bash-only here-string in an Ansible shell task'
             exit 1

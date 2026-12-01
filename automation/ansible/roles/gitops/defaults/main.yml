@@ -22,6 +22,8 @@ repair_operation_clear_retries: 24
 repair_operation_clear_delay: 5
 repair_sync_retries: 12
 repair_sync_retry_delay: 5
+repair_statefulset_rollout_retries: 36
+repair_statefulset_rollout_delay: 10
 
 # Convergence gate budget (single gate in tests/smoke/verify-deployment.sh).
 # A first-time production deploy pulls dozens of images (kube-prometheus-stack,
