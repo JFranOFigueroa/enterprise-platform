@@ -1129,6 +1129,29 @@
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
+- name: Repair | Delete failed Jobs for repaired applications
+  ansible.builtin.shell: |
+    set -eu
+    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
+    for app in {{ repair_sync_apps.split() | join(' ') }}; do
+      namespace="$(${kubectl_bin} -n gitops get application "${app}" -o jsonpath='{.spec.destination.namespace}' 2>/dev/null || true)"
+      [ -n "${namespace}" ] || continue
+      failed="$(${kubectl_bin} -n "${namespace}" get jobs \
+        -l "argocd.argoproj.io/instance=${app}" \
+        -o jsonpath='{range .items[?(@.status.failed>0)]}{.metadata.name}{"\n"}{end}' \
+        2>/dev/null || true)"
+      [ -n "${failed}" ] || continue
+      printf '%s\n' "${failed}" | while read -r job; do
+        [ -n "${job}" ] || continue
+        ${kubectl_bin} -n "${namespace}" delete job "${job}" --wait=true --timeout=60s
+      done
+    done
+  register: repair_failed_job_delete
+  changed_when: repair_failed_job_delete.stdout | length > 0
+  when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Repair | Hard refresh applications with terminated operations
   ansible.builtin.command:
     cmd: >

@@ -287,8 +287,9 @@ antes de los componentes de la app.
 Nota: durante `repair`, ArgoCD `automated.selfHeal` se deshabilita
 temporalmente para que no recreate operaciones mientras se cancela la anterior;
 se restaura automáticamente después de disparar el sync nuevo. El repair también
-incluye apps con operación `Failed`, `OutOfSync`, `Degraded` o `Missing`, aunque
-ya estén en la revisión esperada, para re-ejecutar Jobs fallidos como Liquibase.
+incluye apps con operación `Failed`, `OutOfSync`, `Degraded` o `Missing`, y antes
+del sync borra los Jobs fallidos de esas apps (`argocd.argoproj.io/instance`) para
+que Liquibase u otros Jobs se vuelvan a ejecutar aunque el objeto ya exista.
 
 ---
 
