@@ -86,10 +86,11 @@ kubectl get pv
 kubectl get pvc -n <namespace>
 ```
 
-Nota: el gate final ahora falla rápido si hay pods `Pending` con condición
-`PodScheduled=False`/`Unschedulable`, en vez de esperar silenciosamente hasta el
-timeout. En el nodo único de 8 GiB, IUMBIT backend usa `requests.memory: 256Mi`
-para que el pod quepa junto al resto de workloads.
+Nota: el gate final ahora falla rápido, tras 120s de gracia para rollouts, si hay
+pods `Pending` con condición `PodScheduled=False`/`Unschedulable`, en vez de
+esperar silenciosamente hasta el timeout. En el nodo único de 8 GiB, IUMBIT
+backend usa `requests.memory: 256Mi` y la cuota de `apps-production` permite
+`limits.memory: 10Gi` para admitir el rollout.
 
 ---
 

@@ -18,6 +18,7 @@ REPORT_ONLY=false
 ALLOW_DEGRADED=false
 EXPECTED_REVISION=""
 APP_NAMESPACE="${EP_APP_NAMESPACE:-apps-production}"
+UNSCHEDULABLE_GRACE="${EP_UNSCHEDULABLE_GRACE:-120}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -276,7 +277,12 @@ check_postgres_probe_spec() {
 }
 
 check_unschedulable_pods() {
-    local name namespace phase reason message
+    local name namespace phase reason message now elapsed
+    now=$(date +%s)
+    elapsed=$((now - START))
+    if [[ "$REPORT_ONLY" != "true" ]] && (( elapsed < UNSCHEDULABLE_GRACE )); then
+        return 0
+    fi
     while IFS='|' read -r name namespace phase reason message; do
         [[ -z "$name" ]] && continue
         [[ "$phase" == "Pending" && "$reason" == "Unschedulable" ]] || continue

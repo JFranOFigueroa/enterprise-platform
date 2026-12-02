@@ -19,7 +19,7 @@ spec:
     requests.cpu: "3"
     requests.memory: 4Gi
     limits.cpu: "6"
-    limits.memory: 8Gi
+    limits.memory: 10Gi
     pods: "12"
 
 ---
