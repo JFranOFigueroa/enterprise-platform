@@ -17,6 +17,7 @@ INTERVAL=10
 REPORT_ONLY=false
 ALLOW_DEGRADED=false
 EXPECTED_REVISION=""
+APP_NAMESPACE="${EP_APP_NAMESPACE:-apps-production}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -274,6 +275,15 @@ check_postgres_probe_spec() {
     done <<< "$rows"
 }
 
+check_unschedulable_pods() {
+    local name namespace phase reason message
+    while IFS='|' read -r name namespace phase reason message; do
+        [[ -z "$name" ]] && continue
+        [[ "$phase" == "Pending" && "$reason" == "Unschedulable" ]] || continue
+        HARD_ERRORS+=("pod ${namespace}/${name} is unschedulable: ${message:-${reason}}")
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get pods -n "$APP_NAMESPACE" -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.namespace}{"|"}{.status.phase}{"|"}{range .status.conditions[?(@.type=="PodScheduled")]}{.reason}{"|"}{.message}{end}{"\n"}{end}' 2>/dev/null || true)
+}
+
 print_report() {
     local name
     echo "[verify-deployment] Application status:"
@@ -330,6 +340,7 @@ while true; do
     evaluate_state
     check_secret_prerequisites
     check_postgres_probe_spec
+    check_unschedulable_pods
 
     if [[ "$REPORT_ONLY" == "true" ]]; then
         print_report

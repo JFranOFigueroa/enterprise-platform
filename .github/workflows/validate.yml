@@ -398,6 +398,8 @@ jobs:
           grep -Fq 'platform-*' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' tests/smoke/verify-deployment.sh
           grep -Fq '.status.sync.revisions' tests/smoke/verify-deployment.sh
+          grep -Fq 'check_unschedulable_pods' tests/smoke/verify-deployment.sh
+          grep -Fq 'is unschedulable' tests/smoke/verify-deployment.sh
           grep -Fq -- '--expected-revision' automation/ansible/run-ansible.sh
           grep -Fq -- '--allow-degraded' automation/ansible/run-ansible.sh
           grep -Fq 'Final gate - resolve expected revision' automation/ansible/roles/gitops/tasks/main.yml

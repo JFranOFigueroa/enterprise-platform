@@ -86,6 +86,11 @@ kubectl get pv
 kubectl get pvc -n <namespace>
 ```
 
+Nota: el gate final ahora falla rápido si hay pods `Pending` con condición
+`PodScheduled=False`/`Unschedulable`, en vez de esperar silenciosamente hasta el
+timeout. En el nodo único de 8 GiB, IUMBIT backend usa `requests.memory: 256Mi`
+para que el pod quepa junto al resto de workloads.
+
 ---
 
 ### 3. Pod en estado `ImagePullBackOff`
