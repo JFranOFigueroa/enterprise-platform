@@ -36,7 +36,7 @@ backend:
       memory: 256Mi
     limits:
       cpu: 800m #"1"
-      memory: 1.5Gi
+      memory: 1Gi
   hpa:
     enabled: true
     minReplicas: 1
