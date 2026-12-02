@@ -936,6 +936,35 @@
     repair_sync_apps: "{{ (repair_sync_apps.split() + repair_revision_collect.stdout.split()) | unique | join(' ') }}"
   when: repair_mode | bool and repair_revision_collect is defined
 
+- name: Repair | Collect applications with failed sync state
+  ansible.builtin.shell: |
+    set -eu
+    rows="$(
+      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
+        get applications -n gitops \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"\n"}{end}' \
+        2>/dev/null || true
+    )"
+    [ -n "${rows}" ] || exit 0
+    printf '%s\n' "${rows}" | while IFS='|' read -r name phase sync health; do
+      [ -n "${name}" ] || continue
+      case "${name}" in platform-*) continue ;; esac
+      if [ "${phase}" = "Failed" ] || [ "${sync}" = "OutOfSync" ] || \
+         [ "${health}" = "Degraded" ] || [ "${health}" = "Missing" ]; then
+        printf '%s ' "${name}"
+      fi
+    done
+  register: repair_failed_collect
+  changed_when: false
+  when: repair_mode | bool
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Repair | Add failed-sync applications to fresh sync list
+  ansible.builtin.set_fact:
+    repair_sync_apps: "{{ (repair_sync_apps.split() + repair_failed_collect.stdout.split()) | unique | join(' ') }}"
+  when: repair_mode | bool
+
 - name: Repair | Reuse ArgoCD admin password when available
   ansible.builtin.set_fact:
     repair_admin_pass: "{{ tps_admin_pass }}"
