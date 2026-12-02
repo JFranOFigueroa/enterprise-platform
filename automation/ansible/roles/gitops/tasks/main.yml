@@ -1183,7 +1183,7 @@
   ansible.builtin.shell: |
     set -eu
     kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    backups="{{ repair_automated_backup.stdout | default('') | trim }}"
+    backups='{{ repair_automated_backup.stdout | default('') | trim }}'
     [ -n "${backups}" ] || exit 0
     printf '%s\n' "${backups}" | while IFS='|' read -r app automated; do
       [ -n "${app}" ] && [ -n "${automated}" ] || continue
