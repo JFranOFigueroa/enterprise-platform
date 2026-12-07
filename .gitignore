@@ -17,7 +17,7 @@
 # ======================================
 # Secrets
 # ======================================
-**/app_vars/
+!**/app_vars/
 #**/secrets.yaml
 #**/secret.yaml
 # **/*-secret.yaml
@@ -27,6 +27,10 @@
 **/values-*-secrets.yaml
 # **/.secrets
 # **/vault-*.yaml
+**/app_vars/iumbit-dev-local.yml
+**/app_vars/iumbit-dev.yml
+**/app_vars/iumbit-qa.yml
+**/app_vars/iumbit-staging.yml
 
 # ======================================
 # Kubernetes
@@ -42,7 +46,7 @@ kube-config*
 # Ansible
 # ======================================
 **/vault-password*
-**/group_vars/secrets.yml
+!**/group_vars/secrets.yml
 automation/ansible/*.retry
 automation/ansible/.vault_password
 **/.vault_password
@@ -194,3 +198,5 @@ docker-compose.override.yml
 
 
 /automation.lnk
+
+!**/tenant-provisioning-production.yml

@@ -1,0 +1,37 @@
+---
+# IUMBIT Application Variables - PRODUCTION
+# GITIGNORED - never commit real secrets
+
+app_config:
+  name: iumbit
+  namespace: apps-production
+  valuesFile: values-production.yaml
+  repoPath: applications/iumbit
+  cluster_server: https://kubernetes.default.svc
+
+app_secrets:
+  # PostgreSQL
+  postgresql.auth.postgresPassword: "postgres"
+  secrets.dbUsername: "postgres"
+  secrets.dbPassword: "postgres"
+
+  # Backend Secrets
+  secrets.jwtSecretKey: "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970"
+  secrets.googleClientId: "359418242862-e4vfkrid0klrsh1t9f7uvit20rb5uhru.apps.googleusercontent.com"
+  secrets.googleClientSecret: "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"
+  secrets.microsoftClientId: "4429a8d6-abd1-4bd0-a348-7090f2affff6"
+  secrets.microsoftTenantId: "261809a4-d6b4-48b4-a568-f07df069157c"
+  secrets.mailUsername: "esminombrecompletoenminusculas@gmail.com"
+  secrets.mailPassword: "mbms uehx lxal arbu"
+
+  # Backend Config
+  config.serverPort: "8080"
+  config.dbUrl: "jdbc:postgresql://iumbit-postgresql:5432/iumbit"
+  config.checkitFrontRegisterView: "https://bta.iumbit.com.mx/register"
+
+  # Frontend Env Vars
+  frontend.vueAppApiUrl: "/check-it-1.0.0-dev.17/api/v1/"
+  frontend.vueCliTest: "true"
+  frontend.vueAppGoogleClientId: "359418242862-e4vfkrid0klrsh1t9f7uvit20rb5uhru.apps.googleusercontent.com"
+  frontend.vueAppMicrosoftClientId: "4429a8d6-abd1-4bd0-a348-7090f2affff6"
+  frontend.vueAppMicrosoftTenantId: "common"

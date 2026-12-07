@@ -1,0 +1,10 @@
+app_config:
+  name: tenant-provisioning
+  namespace: tenant-provisioning
+  valuesFile: values-production.yaml
+  repoPath: applications/tenant-provisioning
+  cluster_server: https://kubernetes.default.svc
+
+app_secrets:
+  tenantsRepoToken: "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"
+  argocdToken: "CHANGE_ME"
