@@ -17,20 +17,10 @@
 # ======================================
 # Secrets
 # ======================================
-!**/app_vars/
-#**/secrets.yaml
-#**/secret.yaml
-# **/*-secret.yaml
-# **/sealed-secret*.yaml
-# **/*-sealed-secret*.yaml
-# **/values-secret*.yaml
+# App repositories own their secrets. The platform must never carry plaintext
+# app_vars or per-environment secret overlays.
+**/app_vars/
 **/values-*-secrets.yaml
-# **/.secrets
-# **/vault-*.yaml
-**/app_vars/iumbit-dev-local.yml
-**/app_vars/iumbit-dev.yml
-**/app_vars/iumbit-qa.yml
-**/app_vars/iumbit-staging.yml
 
 # ======================================
 # Kubernetes
@@ -199,4 +189,13 @@ docker-compose.override.yml
 
 /automation.lnk
 
-!**/tenant-provisioning-production.yml
+
+# ======================================
+# Application repository clones
+# ======================================
+# The platform stores only registry metadata. App repos are cloned here by
+# automation/app/run-app.sh for local validation and are never tracked.
+applications/*
+!applications/README.md
+!applications/registry/
+!applications/registry/**

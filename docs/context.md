@@ -53,15 +53,15 @@ enterprise-platform/
 - [x] Ansible playbooks: site.yml (4 fases)
 - [x] Inventarios multi-ambiente: local-lab, onprem, cloud-digitalocean, cloud-aws
 - [x] GitOps: ArgoCD bootstrap + app-of-platform + ApplicationSet
-- [x] Deployment model genérico: `applications/<app>/app_vars/<app>.yml` (gitignored)
-- [x] Generic ArgoCD Application template (application.yaml.j2)
+- [x] Deployment model: registro de plataforma + app repos independientes (ADR-0009)
+- [x] Application onboarding por registro + ApplicationSets en app repos (reemplaza template Jinja en plataforma)
 - [x] Generic app deployment loop in gitops role
-- [x] Secrets management: per-app `app_vars/` (gitignored) + Ansible injection
+- [x] Secrets management: por app repo (SealedSecrets/prod, archivos ignorados en dev/qa)
 - [x] Vagrant: Vagrantfile + bootstrap.sh + install-prereqs.sh
 - [x] Terraform: Proxmox, DigitalOcean, AWS
 - [x] On-prem: prepare-server.sh + cloud-init
 - [x] Plataforma: ingress, monitoring, logging, certificates, gitops values
-- [x] .gitignore comprehensivo (excluye secrets, app_vars/, kubeconfig, .env)
+- [x] .gitignore comprehensivo (excluye secrets, kubeconfig, .env, clones de app repos)
 - [x] run-ansible.sh wrapper portable (SSH fix, temp inventory, key copy)
 - [x] SSH keys con paths relativos (portable)
 - [x] ansible_host: 192.168.0.150 (WSL2 compatible)
@@ -76,7 +76,7 @@ enterprise-platform/
 - [x] Documentación reorganizada (`docs/architecture/`, `docs/runbooks/`)
 - [x] **Multi-ambiente:** `target_environment` (dev-local, dev, qa, staging, production)
 - [x] **ArgoCD modes:** `local` (dev-local) vs `managed` (cloud clusters)
-- [x] **app_vars por ambiente:** `app_vars/<app>-dev-local.yml`, `app_vars/<app>-dev.yml`, etc.
+- [x] **ambientes por app repo:** `environments/<env>/values.yaml`
 - [x] **Per-environment values files:** `values-dev.yaml`, `values-qa.yaml`, `values-staging.yaml`, `values-production.yaml`
 - [x] **ArgoCD Application template** con `releaseName`, `cluster_server`, `target_environment`
 - [x] **Multi-cluster support:** Matrix generator en platform-apps.yaml (clusters x components)
@@ -226,8 +226,8 @@ Decisión: **Ansible sólo bootstrapea; ArgoCD es dueño del estado continuo.**
 - [ ] **Multi-tenant operativo (Fase 0, dependencias externas):**
   - [x] Crear repositorio `enterprise-platform-tenants` en GitHub (estructura `tenants/` + README)
   - [ ] Wildcard DNS `*.iumbit.com.mx` apuntando al ingress del clúster
-  - [x] PAT de GitHub con push al repo tenants → `TENANTS_REPO_TOKEN` en `app_vars/tenant-provisioning-production.yml` (**pendiente rotar:** el token quedó expuesto en un chat durante el smoke test)
-  - [x] Token de cuenta de servicio ArgoCD → `ARGOCD_TOKEN`: el rol gitops lo genera/reutiliza automáticamente tras el deploy (bloque resiliente en `roles/gitops/tasks/main.yml`, sección "TPS ArgoCD token") e inyecta el valor real vía `helm.parameters` — no requiere editar `app_vars` manualmente. `values.yaml`/`values-production.yaml` conservan `CHANGE_ME` solo como placeholder. **Pendiente:** confirmar el Secret `tenant-provisioning-secrets` en el próximo deploy; sin él, `wait_for_application`/`hard_refresh`/`trigger_argocd_sync` se omiten y ArgoCD converge por `automated.sync`.
+  - [x] PAT de GitHub con push al repo tenants → `TENANTS_REPO_TOKEN` en el app repo de TPS (SealedSecret en producción) (**pendiente rotar:** el token quedó expuesto en un chat durante el smoke test)
+  - [x] Token de cuenta de servicio ArgoCD → `ARGOCD_TOKEN`: ahora pertenece al app repo de TPS (SealedSecret en producción). La plataforma ya no lo genera ni lo inyecta.
   - [x] Imagen `nitesoftmx/tenant-provisioning:1.0.0` publicada en DockerHub (`./build.sh 1.0.0` en `/home/pacs/TPS-BUILDS/tenant-provisioning-source/`)
   - [x] Desplegar TPS (run-ansible production) y probar API
   - [ ] Integración del módulo en IUMI que dispara `POST /api/v1/tenants` (lado IUMI) — el TPS es alcanzable internamente en `http://tenant-provisioning.tenant-provisioning.svc:8080`
@@ -254,7 +254,7 @@ Decisión: **Ansible sólo bootstrapea; ArgoCD es dueño del estado continuo.**
 | OS | Ubuntu (referencia) |
 | Kubernetes | RKE2 |
 | Automatización | Ansible |
-| Secrets | SealedSecrets (tenant) + per-app `app_vars/<app>.yml` (gitignored) + Ansible injection via helm.parameters |
+| Secrets | SealedSecrets por tenant y por app repo (producción); secretos locales ignorados solo en dev/qa |
 | Tenants (multi-tenant) | Repositorio dedicado `enterprise-platform-tenants` + ApplicationSet + TPS (FastAPI) |
 
 ---
@@ -325,9 +325,9 @@ playbooks/group_vars/all.yml (define lista de apps + target_environment default:
     ↓
 gitops role loop sobre applications (loop_var: app_entry)
     ↓
-include_vars: applications/<app>/app_vars/<app>-<target_environment>.yml
+(histórico) la plataforma ya no inyecta secretos de apps; ver app-repository-contract.md
     ↓
-template: application.yaml.j2 (releaseName: app_config.name, genérico)
+el app repo define su ApplicationSet y crea <app>-<env>
     ↓
 kubectl apply ArgoCD Application
     ↓
@@ -339,10 +339,10 @@ ArgoCD sync desde Git → despliega app
 ```
 Repo Git (GitHub)                    Tu máquina local
 ─────────────────                    ─────────────────
-values.yaml          →  CHANGE_ME    applications/<app>/app_vars/<app>-<env>.yml  →  valores reales
+values.yaml / environments/<env>/values.yaml en el app repo; secretos via SealedSecret o archivo ignorado
 values-dev.yaml      →  CHANGE_ME    (gitignored, nunca se commitea)
                                      ↓
-                                     run-ansible.sh lee app_vars
+                                     run-app.sh opera por registro y ArgoCD
                                      ↓
                                      Genera Application con helm.parameters
                                      ↓
@@ -373,7 +373,7 @@ Para desplegar en un servidor on-prem en modo localhost:
 
 | Archivo | Propósito | Commiteado |
 |---------|-----------|------------|
-| `applications/<app>/app_vars/<app>-<env>.yml` | Valores reales de secrets | NO (gitignored) |
+| `enterprise-platform-<app>/environments/<env>/values-<env>-secrets.yaml` | Secretos locales dev/qa | NO (gitignored, app repo) |
 | `values.yaml` | Placeholders CHANGE_ME | SI |
 | `values-<env>.yaml` | Overrides por ambiente (CHANGE_ME) | SI |
 | `templates/secrets.yaml` | Template Helm (genera K8s Secret) | SI |
@@ -384,7 +384,7 @@ Para desplegar en un servidor on-prem en modo localhost:
 
 1. Crear directorio en `applications/<app-name>/`
 2. Crear Helm chart con la estructura estándar
-3. Crear `app_vars/<app-name>-<environment>.yml` por cada ambiente
+3. Crear `environments/<env>/values.yaml` y secretos en el app repo
 4. Agregar app al listado en `playbooks/group_vars/all.yml`
 5. Hacer `git push`
 6. Ejecutar `./run-ansible.sh` con el ambiente correspondiente
@@ -404,7 +404,7 @@ NUNCA commitear al repositorio:
 - JWT secrets
 - Cloud credentials
 
-Usar: `applications/<app>/app_vars/<app>-<env>.yml` (gitignored) + Ansible injection via helm.parameters.
+Usar SealedSecrets en el app repo (producción) o values secretos ignorados en dev/qa; la plataforma no inyecta parámetros de negocio.
 Nunca commitear `playbooks/group_vars/secrets.yml` (también gitignored).
 
 ---

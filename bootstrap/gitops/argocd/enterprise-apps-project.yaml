@@ -1,0 +1,32 @@
+# =============================================================================
+# Enterprise Platform - Application Project
+# =============================================================================
+# Boundary for first-party application repos. The platform project remains
+# strict; this project is used by app-onboarding and by app-owned ApplicationSets.
+#
+# App repositories are named enterprise-platform-<app> and may be public or
+# private. Private repositories require an ArgoCD repository credential created
+# by the onboarding flow.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: enterprise-apps
+  namespace: gitops
+spec:
+  description: Enterprise first-party applications and tenants
+  sourceRepos:
+    - 'https://github.com/JFranOFigueroa/enterprise-platform-*'
+  destinations:
+    - namespace: '*'
+      server: '*'
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: '*'
+      kind: '*'

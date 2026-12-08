@@ -11,19 +11,14 @@ deployment_profile: ""
 project_root: "{{ playbook_dir }}/../../.."
 repo_clone_dest: /opt/enterprise-platform
 
-# Application deployment
-# Applications are defined in group_vars/all.yml and read from
-# applications/<name>/app_vars/<name>-<target_environment>.yml
-applications: []
-repair_app: ""
+# Business applications are not deployed by the platform role. They are
+# registered through platform/components/applicationsets/app-onboarding.yaml.
 repair_hard_refresh: false
 repair_mode: false
 repair_operation_clear_retries: 24
 repair_operation_clear_delay: 5
 repair_sync_retries: 12
 repair_sync_retry_delay: 5
-repair_statefulset_rollout_retries: 36
-repair_statefulset_rollout_delay: 10
 
 # Convergence gate budget (single gate in tests/smoke/verify-deployment.sh).
 # A first-time production deploy pulls dozens of images (kube-prometheus-stack,

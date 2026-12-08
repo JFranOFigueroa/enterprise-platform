@@ -1,0 +1,115 @@
+# App repository contract
+
+The platform repository owns cluster infrastructure and the onboarding
+boundary. Business applications live in independent repositories and own their
+Helm chart, environment values, secrets, namespaces, quotas and GitOps
+manifests.
+
+## Repository naming
+
+```text
+enterprise-platform-<app>
+```
+
+Approved repositories:
+
+- `enterprise-platform-iumbit`
+- `enterprise-platform-atom`
+- `enterprise-platform-tenant-provisioning`
+
+## Required layout
+
+```text
+chart/
+  Chart.yaml
+  values.yaml
+  templates/
+environments/
+  <env>/values.yaml
+gitops/
+  applicationset.yaml
+```
+
+For IUMBIT, `gitops/tenants-applicationset.yaml` is also owned by the app repo.
+
+The per-environment ApplicationSet must use a two-source template: one source
+with `ref: values` points at the repository root, and the chart source uses
+`helm.valueFiles: [$values/environments/<env>/values.yaml]`. Values files live
+outside `chart/`, so a bare relative path would resolve under the chart
+directory and fail.
+
+## Ownership rules
+
+| Resource | Owner |
+|----------|-------|
+| Application chart and values | app repository |
+| Namespace `apps-<app>-<env>` | app chart |
+| ResourceQuota and LimitRange | app chart |
+| Environment `ApplicationSet` and `<app>-<env>` Applications | app repository |
+| Tenant ApplicationSet and tenant Applications | IUMBIT app repository |
+| App secrets | app repository (`SealedSecret` in production) |
+| App repository credential | platform onboarding, when the repo is private |
+| App registry entry | platform repository |
+| `app-onboarding` ApplicationSet and `enterprise-apps` AppProject | platform repository |
+
+The platform must not carry app charts, `app_vars`, plaintext app secrets or
+per-app `Application` templates.
+
+## Registry entry
+
+The platform registers one file per app:
+
+```yaml
+name: "iumbit"
+repoURL: "https://github.com/JFranOFigueroa/enterprise-platform-iumbit.git"
+targetRevision: "main"
+gitopsPath: "gitops"
+environments:
+  - "dev"
+  - "qa"
+  - "prod"
+```
+
+`app-onboarding` reads `applications/registry/apps/*.yaml` and creates
+`Application app-<name>` in namespace `gitops`, project `enterprise-apps`. That
+Application recursively applies the app repository's `gitopsPath`, where the app
+owns its environment `ApplicationSet`.
+
+## Lifecycle
+
+Run from the platform repository:
+
+```bash
+bash automation/app/run-app.sh preflight
+bash automation/app/run-app.sh sync --app iumbit
+bash automation/app/run-app.sh onboard --app iumbit --apply
+bash automation/app/run-app.sh deploy --app iumbit
+bash automation/app/run-app.sh verify --app iumbit
+bash automation/app/run-app.sh status --app iumbit
+bash automation/app/run-app.sh repair --app iumbit
+bash automation/app/run-app.sh rollback --app iumbit --env dev --to <sha>
+bash automation/app/run-app.sh offboard --app iumbit
+```
+
+`offboard --apply --confirm <app>` deletes the app registration from the
+cluster and may prune app-owned workloads. It is deliberately explicit.
+
+## Credentials
+
+Public app repositories need no ArgoCD repository Secret. Private repositories
+can be registered during onboarding with `--repo-username`/`--repo-password`
+(prefer `EP_REPO_PASSWORD`) or `--repo-ssh-key-file`. The script reconciles the
+ArgoCD repository Secret but never prints its contents.
+
+## Validation
+
+Each app repository validates its own chart:
+
+```bash
+helm lint chart
+helm template <app> chart -n apps-<app>-<env> -f environments/<env>/values.yaml
+```
+
+The platform validates registry schema, onboarding wiring and platform-only
+expected state. The platform verify gate ignores Applications labelled
+`app.kubernetes.io/part-of=enterprise-apps`.

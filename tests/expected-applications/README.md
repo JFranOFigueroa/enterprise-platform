@@ -7,10 +7,11 @@ that a deleted or disabled Application cannot silently disappear from the gate.
 * `<profile>.apps`: exact `Application` names expected in namespace `gitops`.
 * `<profile>.sets`: exact `ApplicationSet` names expected in namespace `gitops`.
 
-When a platform component or business application is added or removed, update
-these files in the same change that updates
-`platform/components/applicationsets/` or `automation/ansible/playbooks/group_vars/all.yml`.
-CI validates this consistency.
+When a platform component is added or removed, update these files in the same
+change that updates `platform/components/applicationsets/`. CI validates this
+consistency.
 
-Tenant Applications themselves are dynamic and are validated through the
-`tenant-apps` ApplicationSet instead of being listed here.
+Business applications are intentionally excluded: `verify-deployment.sh` filters
+them with `app.kubernetes.io/part-of!=enterprise-apps`. Apps are validated by
+`automation/app/run-app.sh verify`. Tenant Applications are dynamic and are owned
+by the TPS app repository's `tenants-applicationset`.

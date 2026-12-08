@@ -32,13 +32,12 @@ Ver [ADR-0007](../ADR/ADR-0007-canonical-flow.md) y
 - `ansible-core >= 2.13` en el nodo de control.
 - Repositorio clonado.
 - Acceso de red a los nodos y al repo Git desde el cluster.
-- Archivos `app_vars/<app>-<environment>.yml` aprovisionados fuera de Git;
-  las plantillas redactadas están en
-  [tools/templates/app-vars](../tools/templates/app-vars/).
+- Para aplicaciones: acceso a sus repositorios Git y las credenciales de
+  ArgoCD si son privados.
 
-Los `app_vars` son una excepción documentada: Ansible inyecta sus valores en
-las `Application` de ArgoCD mediante `helm.parameters`. No se versionan. Las
-plantillas redactadas viven junto a cada chart.
+Las aplicaciones de negocio viven en repositorios independientes. La plataforma
+no contiene charts, `app_vars` ni secretos de aplicación. Ver
+[app-repository-contract.md](architecture/app-repository-contract.md).
 
 La deuda de seguridad conocida, incluidos tokens y PAT que no se rotaron en esta
 intervención, está documentada en [security-debt.md](security-debt.md).
@@ -72,8 +71,8 @@ cp automation/ansible/playbooks/group_vars/secrets.yml.example \
 
 ## 2. Preflight
 
-`preflight` no muta nada. Valida inventario, contratos de estado esperado,
-archivos `app_vars` requeridos y herramientas disponibles.
+`preflight` no muta nada. Valida inventario, contratos de estado esperado de
+plataforma, registro de aplicaciones y herramientas disponibles.
 
 ```bash
 ./automation/ansible/run-ansible.sh preflight --profile local-lab
@@ -101,12 +100,11 @@ Use `repair` cuando una aplicación haya sido eliminada, desactivada o
 modificada manualmente. Este modo no reinstala el sistema operativo ni RKE2.
 
 ```bash
-# Reparar todo el estado GitOps esperado
+# Reparar el estado GitOps de plataforma
 ./automation/ansible/run-ansible.sh repair --profile onprem-local
 
-# Reparar una aplicación de negocio concreta
-./automation/ansible/run-ansible.sh repair --profile onprem-local \
-  --app iumbit
+# Reparar una aplicación concreta (entrypoint de apps)
+./automation/app/run-app.sh repair --app iumbit
 
 # Forzar hard refresh de ArgoCD antes de evaluar
 ./automation/ansible/run-ansible.sh repair --profile onprem-local \
@@ -115,12 +113,15 @@ modificada manualmente. Este modo no reinstala el sistema operativo ni RKE2.
 
 `repair` realiza:
 
-1. Reaplicación del AppProject, registro de cluster y `app-of-platform`.
-2. Reaplicación de las `Application` de negocio desde `app_vars`.
-3. Restauración de `syncPolicy.automated`, `prune` y `selfHeal`.
-4. Verificación de los ApplicationSet esperados.
-5. Hard refresh opcional para errores `(cached)` o `ComparisonError`.
-6. Ejecución de la compuerta única.
+1. Reaplicación de los AppProjects, registro de cluster y `app-of-platform`.
+2. Verificación de los ApplicationSet esperados de plataforma.
+3. Recuperación de operaciones de sync atascadas sólo en Applications de
+   plataforma; no toca Applications de negocio.
+4. Hard refresh opcional para errores `(cached)` o `ComparisonError`.
+5. Ejecución de la compuerta única de plataforma.
+
+La reparación de una aplicación de negocio se hace con
+`automation/app/run-app.sh repair --app <name>`.
 
 Si una `Application` está en `Terminating` con finalizer, la compuerta falla con
 el nombre del objeto. Retire el finalizer siguiendo
@@ -136,24 +137,40 @@ el nombre del objeto. Retire el finalizer siguiendo
 
 `verify` comprueba que:
 
-- existen todas las `Application` listadas en `tests/expected-applications/<profile>.apps`;
-- existen todos los ApplicationSet listados en `tests/expected-applications/<profile>.sets`;
-- cada `Application` está `Synced` y `Healthy`;
+- existen todas las `Application` de plataforma listadas en `tests/expected-applications/<profile>.apps`;
+- existen todos los ApplicationSet de plataforma listados en `tests/expected-applications/<profile>.sets`;
+- cada `Application` de plataforma está `Synced` y `Healthy`;
 - no hay `ComparisonError`, `SyncError` ni objetos en `Terminating`;
-- los secretos funcionales mínimos están presentes.
+- los secretos funcionales mínimos de plataforma están presentes.
 
-Un `exit 0` significa estado esperado completo, no sólo “las apps que existen
-están verdes”.
+El gate ignora Applications con label
+`app.kubernetes.io/part-of=enterprise-apps`. La salud de una aplicación de
+negocio se valida con `automation/app/run-app.sh verify --app <name>`.
+
+Un `exit 0` significa estado esperado de plataforma completo, no sólo “las apps
+que existen están verdes”.
 
 ## 6. Agregar una aplicación
 
-1. Crear el chart en `applications/<app>/`.
-2. Crear `app_vars/<app>-<environment>.yml` para cada ambiente soportado.
-3. Agregar la entrada en `automation/ansible/playbooks/group_vars/all.yml`.
-4. Actualizar los contratos en `tests/expected-applications/`.
-5. Ejecutar `preflight`, `install` o `repair`.
+1. Crear el repositorio `enterprise-platform-<app>` con `chart/`,
+   `environments/<env>/values.yaml` y `gitops/applicationset.yaml`.
+2. Validar el chart en el repo de la app: `helm lint chart` y render por
+   ambiente.
+3. Registrar la app desde la plataforma:
 
-El desarrollador no ejecuta `kubectl` para desplegar.
+   ```bash
+   bash automation/app/run-app.sh onboard --app <app> \
+     --repo https://github.com/JFranOFigueroa/enterprise-platform-<app>.git \
+     --apply
+   bash automation/app/run-app.sh deploy --app <app>
+   bash automation/app/run-app.sh verify --app <app>
+   ```
+
+4. Commit/push del registro en
+   `applications/registry/apps/<app>.yaml`.
+
+No se agregan apps a `group_vars/all.yml` ni a los contratos de plataforma. El
+desarrollador no ejecuta `kubectl` para desplegar; usa `run-app.sh`.
 
 ## 7. Acceso a la plataforma
 

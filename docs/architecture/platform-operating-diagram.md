@@ -14,8 +14,9 @@
 ```mermaid
 flowchart TB
   subgraph SRC["Fuentes de verdad (Git)"]
-    G1["enterprise-platform<br/>plataforma + apps"]
+    G1["enterprise-platform<br/>plataforma + registro de apps"]
     G2["enterprise-platform-tenants<br/>tenants/*"]
+    G3["app repos<br/>iumbit · atom · tenant-provisioning"]
   end
 
   subgraph CLUSTER["Clúster Kubernetes (RKE2)"]
@@ -23,7 +24,7 @@ flowchart TB
 
     subgraph GITOPS["ns gitops"]
       ARGO["ArgoCD<br/>server · controller · repo-server · appset"]
-      AS["ApplicationSets<br/>platform-apps · core · policies · quotas · tenant-apps"]
+      AS["ApplicationSets<br/>platform-apps · core · policies · app-onboarding"]
     end
 
     subgraph PLAT["Servicios compartidos (platform)"]
@@ -39,9 +40,9 @@ flowchart TB
     end
 
     subgraph APPS["Aplicaciones de negocio"]
-      IUM["IUMBIT<br/>ns apps-production / apps-dev<br/>frontend · backend WildFly · PostgreSQL · Liquibase"]
-      ATOM["ATOM<br/>ns apps-production"]
-      TPS["Tenant Provisioning Service<br/>ns tenant-provisioning"]
+      IUM["IUMBIT<br/>ns apps-iumbit-prod / apps-iumbit-dev<br/>frontend · backend WildFly · PostgreSQL · Liquibase"]
+      ATOM["ATOM<br/>ns apps-atom-prod"]
+      TPS["Tenant Provisioning Service<br/>ns apps-tenant-provisioning-prod"]
     end
 
     subgraph TEN["Tenants (stack IUMBIT aislado)"]
@@ -51,6 +52,7 @@ flowchart TB
   end
 
   G1 -->|sync| ARGO
+  G3 -->|app-onboarding + appsets| ARGO
   ARGO --> AS
   AS --> PLAT
   AS --> IUM
@@ -87,7 +89,7 @@ sequenceDiagram
   participant TPS as Tenant Provisioning Service
   participant SEAL as sealed-secrets (kubeseal)
   participant GIT as Repo enterprise-platform-tenants
-  participant AS as ApplicationSet tenant-apps
+  participant AS as tenants-applicationset (app repo IUMBIT)
   participant K8S as Clúster (ns tenant-<slug>)
 
   CLIENTE->>TPS: POST /api/v1/tenants {tenantId}
@@ -103,10 +105,10 @@ sequenceDiagram
 
 **La capacidad clave:** el TPS convierte una petición HTTP en un **stack IUMBIT
 completo y aislado** (namespace `tenant-<slug>`, release `<slug>-iumbit`) sin
-intervención humana. Reutiliza el *mismo* chart `applications/iumbit` mediante el
-ApplicationSet `tenant-apps`, que observa el repo de tenants y genera una
-Application por cada carpeta `tenants/*`. Los secretos de cada tenant viajan
-cifrados como `SealedSecret`.
+intervención humana. Reutiliza el chart IUMBIT publicado por el app repo de
+IUMBIT mediante `gitops/tenants-applicationset.yaml` del app repo de IUMBIT, que
+observa el repo de tenants y genera una Application por cada carpeta
+`tenants/*`. Los secretos de cada tenant viajan cifrados como `SealedSecret`.
 
 ---
 
@@ -116,5 +118,5 @@ cifrados como `SealedSecret`.
 |--------|--------|------------|
 | `gitops` | Motor GitOps (ArgoCD + ApplicationSets) | ns `gitops` |
 | Shared services | Certificados, monitoreo, logs, storage, seguridad, políticas | ns `platform-*`, `cert-manager`, `local-path-storage`, `kube-system` |
-| Apps de negocio | IUMBIT, ATOM, TPS | ns `apps-production` / `apps-dev` / `tenant-provisioning` |
+| Apps de negocio | IUMBIT, ATOM, TPS | ns `apps-<app>-<env>` |
 | Tenants | N copias aisladas de IUMBIT | ns `tenant-<slug>` |

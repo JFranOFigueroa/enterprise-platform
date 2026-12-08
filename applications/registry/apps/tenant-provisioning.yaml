@@ -1,0 +1,8 @@
+name: "tenant-provisioning"
+repoURL: "https://github.com/JFranOFigueroa/enterprise-platform-tenant-provisioning.git"
+targetRevision: "main"
+gitopsPath: "gitops"
+environments:
+  - "dev"
+  - "qa"
+  - "prod"

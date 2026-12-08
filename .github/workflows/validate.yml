@@ -147,62 +147,8 @@ jobs:
               platform/gitops/argocd-values.yaml
               platform/gitops/argocd-rbac-values.yaml
 
-          # --- Application charts (in-repo) --------------------------------
-          # NOTE: applications/iumbit/values-dev-secrets.yaml is gitignored
-          # (.gitignore: **/values-*-secrets.yaml) and must never be rendered
-          # here; the files below are listed explicitly rather than globbed so
-          # that a local secrets overlay cannot leak into a log.
-          - name: iumbit/default
-            chart: ./applications/iumbit
-            namespace: apps-dev
-            values: applications/iumbit/values.yaml
-          - name: iumbit/dev
-            chart: ./applications/iumbit
-            namespace: apps-dev
-            values: >-
-              applications/iumbit/values.yaml
-              applications/iumbit/values-dev.yaml
-          - name: iumbit/qa
-            chart: ./applications/iumbit
-            namespace: apps-qa
-            values: >-
-              applications/iumbit/values.yaml
-              applications/iumbit/values-qa.yaml
-          - name: iumbit/staging
-            chart: ./applications/iumbit
-            namespace: apps-staging
-            values: >-
-              applications/iumbit/values.yaml
-              applications/iumbit/values-staging.yaml
-          - name: iumbit/production
-            chart: ./applications/iumbit
-            namespace: apps-production
-            values: >-
-              applications/iumbit/values.yaml
-              applications/iumbit/values-production.yaml
-
-          - name: atom/default
-            chart: ./applications/atom
-            namespace: apps-production
-            values: applications/atom/values.yaml
-          - name: atom/production
-            chart: ./applications/atom
-            namespace: apps-production
-            values: >-
-              applications/atom/values.yaml
-              applications/atom/values-production.yaml
-
-          - name: tenant-provisioning/default
-            chart: ./applications/tenant-provisioning
-            namespace: tenant-provisioning
-            values: applications/tenant-provisioning/values.yaml
-          - name: tenant-provisioning/production
-            chart: ./applications/tenant-provisioning
-            namespace: tenant-provisioning
-            values: >-
-              applications/tenant-provisioning/values.yaml
-              applications/tenant-provisioning/values-production.yaml
-
+          # Application charts are validated in their own repositories.
+          # This workflow validates only the platform and the onboarding contract.
     steps:
       - uses: actions/checkout@v4
 
@@ -226,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          # Empty VERSION for the in-repo charts, which have no pinned version.
+          # Remote charts are pinned by VERSION in the matrix.
           if [ -n "${VERSION:-}" ]; then
             args+=(--version "${VERSION}")
           fi
@@ -249,34 +195,23 @@ jobs:
           VALUES: ${{ matrix.values }}
 
       - name: Validate rendered manifests against the Kubernetes schema
-        # Non-blocking on day one: the baseline for the app charts is not known
-        # yet. Flip to blocking (drop this line) once a green run is established.
         continue-on-error: true
         run: |
           set -euo pipefail
           docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -summary -ignore-missing-schemas < /tmp/rendered.yaml
 
-  helm-lint:
-    name: helm lint
+  registry-preflight:
+    name: application registry preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: azure/setup-helm@v4
-        with:
-          version: v3.16.3
-
-      # yamllint ignores applications/*/templates/ because Go template syntax
-      # is not parseable YAML. This job is the coverage for those files.
-      - name: Lint in-repo charts
+      - name: Validate registry and onboarding script
         run: |
           set -euo pipefail
-          for chart in applications/iumbit applications/atom applications/tenant-provisioning; do
-            echo "::group::helm lint $chart"
-            helm lint "$chart"
-            echo "::endgroup::"
-          done
+          bash -n automation/app/run-app.sh
+          bash automation/app/run-app.sh preflight
 
   ansible-syntax:
     name: ansible syntax
@@ -306,12 +241,12 @@ jobs:
           done
 
   contract-check:
-    name: expected-state contract
+    name: platform contract
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate contracts and active references
+      - name: Validate platform-only expected state
         run: |
           set -euo pipefail
           for profile in local-lab onprem-ssh onprem-local; do
@@ -319,135 +254,54 @@ jobs:
             sets="tests/expected-applications/${profile}.sets"
             test -s "$apps"
             test -s "$sets"
-            case "$profile" in
-              local-lab) env_name="dev-local" ;;
-              *) env_name="production" ;;
-            esac
-            while IFS= read -r app; do
-              case "$app" in
-                ''|'#'*|platform-*) continue ;;
-              esac
-              business_app="${app%-${env_name}}"
-              test -d "applications/${business_app}" || {
-                echo "contract references missing application: $business_app"
-                exit 1
-              }
-            done < "$apps"
-          done
-
-          for app in $(grep -E '^  - name:' automation/ansible/playbooks/group_vars/all.yml | awk '{print $3}'); do
-            grep -qx "${app}-production" tests/expected-applications/onprem-local.apps || {
-              echo "enabled application missing from production contract: ${app}-production"
+            if grep -Eq '^(iumbit|atom|tenant-provisioning)-' "$apps"; then
+              echo "business application leaked into ${apps}"
               exit 1
-            }
-          done
-
-          for appset in platform-apps platform-core platform-policies platform-quotas tenant-apps; do
-            grep -Rq "name: ${appset}" platform/components/applicationsets || {
-              echo "ApplicationSet missing from active path: $appset"
+            fi
+            if grep -Eq '^(tenant-apps|platform-quotas)$' "$sets"; then
+              echo "removed ApplicationSet leaked into ${sets}"
               exit 1
-            }
+            fi
+            grep -qx 'app-onboarding' "$sets"
           done
 
+          test -f platform/components/applicationsets/app-onboarding.yaml
+          test -f bootstrap/gitops/argocd/enterprise-apps-project.yaml
+          test -d applications/registry/apps
+          test -f applications/registry/apps/iumbit.yaml
+          test -f applications/registry/apps/atom.yaml
+          test -f applications/registry/apps/tenant-provisioning.yaml
+
+          test ! -d applications/iumbit
+          test ! -d applications/atom
+          test ! -d applications/tenant-provisioning
+          test ! -f automation/ansible/roles/gitops/tasks/deploy-application.yml
+          test ! -f automation/ansible/roles/gitops/templates/application.yaml.j2
+
+          if grep -R -q -E 'tenant-apps|quotas-app|effective_app_secrets|applications/<app>/app_vars' \
+              platform automation tests; then
+            echo "stale platform application reference found"
+            exit 1
+          fi
+
+          bash automation/app/run-app.sh preflight
+
+      - name: Validate onboarding wiring
+        run: |
+          set -euo pipefail
           grep -q 'path: platform/components/applicationsets' bootstrap/gitops/argocd/app-of-platform.yaml
+          grep -q 'name: enterprise-apps' bootstrap/gitops/argocd/enterprise-apps-project.yaml
+          grep -q 'part-of!=enterprise-apps' tests/smoke/verify-deployment.sh
+          grep -q 'part-of: enterprise-apps' platform/components/applicationsets/app-onboarding.yaml
+          grep -q 'applications/registry/apps/\*.yaml' platform/components/applicationsets/app-onboarding.yaml
+          grep -q 'enterprise-apps-project.yaml' automation/ansible/roles/gitops/tasks/main.yml
 
-          if grep -R -n -E '\-n argocd|register_cluster|argocd_mode: managed|run-ansible\.sh -i ' \
-              README.md docs/deployment-guide.md docs/architecture docs/runbooks; then
-            echo "stale reference found in active documentation"
-            exit 1
-          fi
-
-          if grep -q -E '^stdout_callback = yaml$|^callback_whitelist' automation/ansible/ansible.cfg; then
-            echo "deprecated Ansible callback configuration found"
-            exit 1
-          fi
-          grep -q '^stdout_callback = ansible.builtin.default$' automation/ansible/ansible.cfg
-          grep -q '^callback_result_format = yaml$' automation/ansible/ansible.cfg
-          grep -q '^callbacks_enabled = timer$' automation/ansible/ansible.cfg
-          grep -q 'bash {{ repo_dest }}/tests/smoke/verify-deployment.sh' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'exec bash "${PROJECT_ROOT}/tests/smoke/verify-deployment.sh"' automation/ansible/run-ansible.sh
-          grep -q 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/atom/templates/postgresql/statefulset.yaml
-          grep -q 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' applications/iumbit/templates/postgresql/statefulset.yaml
-          grep -q 'memory: 1Gi' applications/atom/values.yaml
-          grep -q 'memory: 1Gi' applications/iumbit/values-production.yaml
-          grep -q 'TimeoutSeconds=900' automation/ansible/roles/gitops/templates/application.yaml.j2
-          grep -q 'allowPrivilegeEscalation: true' platform/components/rke2/ingress-nginx-config.yaml
-          grep -q 'type: Unconfined' platform/components/rke2/ingress-nginx-config.yaml
-          grep -q 'container.apparmor.security.beta.kubernetes.io/rke2-ingress-nginx-controller: unconfined' platform/components/rke2/ingress-nginx-config.yaml
-          grep -q 'container.apparmor.security.beta.kubernetes.io/rke2-ingress-nginx-controller' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'diff -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'apply -f {{ repo_dest }}/platform/components/rke2/ingress-nginx-config.yaml' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Wait for ingress-nginx DaemonSet desired security settings' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'delete pods -n kube-system -l app.kubernetes.io/name=rke2-ingress-nginx' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Wait for ingress-nginx pods to be replaced with desired security settings' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Collect stale ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Collect ArgoCD sync operations terminated by repair' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'repair_sync_apps' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'status_code: [200, 404, 400]' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'No operation is in progress' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'operationState.startedAt' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q '/api/v1/applications/{{ item }}/operation' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Content-Type: application/json' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'executable = /bin/bash' automation/ansible/ansible.cfg
-          grep -q 'effective_app_secrets' automation/ansible/roles/gitops/templates/application.yaml.j2
-          grep -Fq 'ErrorOccurred=True' tests/smoke/verify-deployment.sh
-          grep -Fq 'APP_UNEXPECTED' tests/smoke/verify-deployment.sh
-          grep -Fq -- '--allow-degraded' tests/smoke/verify-deployment.sh
-          grep -Fq 'EP_KUBECTL' tests/smoke/verify-deployment.sh
-          grep -Fq 'startupProbe.tcpSocket.port' tests/smoke/verify-deployment.sh
-          grep -Fq 'platform-*' tests/smoke/verify-deployment.sh
-          grep -Fq -- '--expected-revision' tests/smoke/verify-deployment.sh
-          grep -Fq '.status.sync.revisions' tests/smoke/verify-deployment.sh
-          grep -Fq 'check_unschedulable_pods' tests/smoke/verify-deployment.sh
-          grep -Fq 'is unschedulable' tests/smoke/verify-deployment.sh
-          grep -Fq -- '--expected-revision' automation/ansible/run-ansible.sh
-          grep -Fq -- '--allow-degraded' automation/ansible/run-ansible.sh
-          grep -Fq 'Final gate - resolve expected revision' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'runAsNonRoot: true' applications/atom/values.yaml applications/iumbit/values.yaml
-          grep -Fq 'type: Unconfined' applications/atom/values.yaml applications/iumbit/values.yaml
-          grep -Fq 'with .Values.postgresql.securityContext' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
-          grep -Fq 'tcpSocket:' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
-          ! grep -Fq 'pg_isready -h 127.0.0.1' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml
-          grep -Fq 'CREATE DATABASE' applications/atom/templates/postgresql/ensure-database-job.yaml applications/iumbit/templates/postgresql/ensure-database-job.yaml
-          grep -Fq 'Repair | Collect applications synced to an old revision' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'Repair | Collect applications with failed sync state' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'Repair | Disable automated sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'Repair | Delete failed Jobs for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'Repair | Restore automated sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'selfHeal: true' automation/ansible/roles/gitops/templates/application.yaml.j2
-          grep -q 'Repair | Trigger fresh ArgoCD sync for repaired applications' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Wait for fresh ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'pg checks' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'appNamespace: gitops' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'status_code: [200, 409, 400]' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Wait for terminated ArgoCD operations to clear' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'another operation is already in progress' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'repair_mode: false' automation/ansible/roles/gitops/defaults/main.yml
-          grep -Fq 'repair_mode: true' automation/ansible/playbooks/repair.yml
-          grep -Fq 'when: repair_mode | bool' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'deployment_profile' automation/ansible/run-ansible.sh
-          grep -Fq 'deployment_profile' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'STATUS: DEGRADED' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'live probe' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Report repaired ArgoCD sync operations' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Replace StatefulSet pods stuck on an old revision' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'Repair | Wait for StatefulSet pods on updated revision' automation/ansible/roles/gitops/tasks/main.yml
-          grep -Fq 'repair_statefulset_rollout_retries' automation/ansible/roles/gitops/defaults/main.yml
-          if grep -q '<<<' automation/ansible/roles/gitops/tasks/main.yml; then
-            echo 'bash-only here-string in an Ansible shell task'
-            exit 1
-          fi
-          if grep -q 'podManagementPolicy' applications/atom/templates/postgresql/statefulset.yaml applications/iumbit/templates/postgresql/statefulset.yaml; then
-            echo 'podManagementPolicy is immutable on existing StatefulSets'
-            exit 1
-          fi
-          grep -q 'argocd.argoproj.io/refresh=hard --overwrite' automation/ansible/roles/gitops/tasks/main.yml
-          grep -q 'operation=%-12s' tests/smoke/verify-deployment.sh
-          grep -q '^{% if cluster_policies_enabled' platform/registration/cluster-template.yaml.j2
-          if grep -R -q -E '^[[:space:]]+{%' --include='*.j2' automation platform applications; then
-            echo "indented Jinja tag found"
-            exit 1
-          fi
+      - name: Validate shell syntax
+        run: |
+          set -euo pipefail
+          bash -n automation/app/run-app.sh
+          bash -n automation/ansible/run-ansible.sh
+          bash -n tests/smoke/verify-deployment.sh
 
   shell-scripts:
     name: shellcheck

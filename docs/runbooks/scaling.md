@@ -1,6 +1,9 @@
 # Scaling
 
-> Procedimientos de escalado horizontal y vertical para la plataforma.
+> Procedimientos de escalado horizontal y vertical para una aplicación.
+> El ejemplo usa IUMBIT; el namespace y los límites pertenecen al app repo
+> (`enterprise-platform-iumbit/environments/<env>/values.yaml`), no a la
+> plataforma. Sustituya `apps-iumbit-prod` por `apps-<app>-<env>`.
 
 ## Escalado Horizontal (HPA)
 
@@ -8,8 +11,8 @@
 
 #### Ver HPA Actual
 ```bash
-kubectl get hpa -n apps-production
-kubectl describe hpa iumbit-backend-hpa -n apps-production
+kubectl get hpa -n apps-iumbit-prod
+kubectl describe hpa iumbit-backend-hpa -n apps-iumbit-prod
 ```
 
 #### HPA de Producción (Actual)
@@ -19,7 +22,7 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: iumbit-backend-hpa
-  namespace: apps-production
+  namespace: apps-iumbit-prod
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -86,7 +89,7 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: iumbit-frontend-hpa
-  namespace: apps-production
+  namespace: apps-iumbit-prod
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -241,16 +244,16 @@ systemctl disable rke2-agent
 kubectl top nodes
 
 # Pods
-kubectl top pods -n apps-production
+kubectl top pods -n apps-iumbit-prod
 
 # HPA
-kubectl get hpa -n apps-production -w
+kubectl get hpa -n apps-iumbit-prod -w
 ```
 
 ### Ver Eventos de Escalado
 ```bash
-kubectl get events -n apps-production --field-selector reason=ScalingReplicaSet
-kubectl get events -n apps-production | grep -i scale
+kubectl get events -n apps-iumbit-prod --field-selector reason=ScalingReplicaSet
+kubectl get events -n apps-iumbit-prod | grep -i scale
 ```
 
 ### ResourceQuota y HPA
@@ -259,22 +262,24 @@ El ResourceQuota puede bloquear el scale-up del HPA si los límites se alcanzan.
 
 **Verificar ResourceQuota:**
 ```bash
-kubectl get resourcequota -n apps-production
-kubectl describe resourcequota apps-resource-quota -n apps-production
+kubectl get resourcequota -n apps-iumbit-prod
+kubectl describe resourcequota apps-resource-quota -n apps-iumbit-prod
 ```
 
 **Si el HPA no escala (evento "exceeded quota"):**
 1. Verificar resourcequota actual vs límites
 2. Reducir resources de pods existentes O
-3. Aumentar ResourceQuota en `platform/policies/quotas/resource-quotas.yaml`
+3. Aumentar ResourceQuota en `enterprise-platform-iumbit/environments/prod/values.yaml` (`quota.hard`)
 
-**Límites actuales (apps-production):**
+**Límites actuales (IUMBIT prod, app repo):**
 | Recurso | Límite | Descripción |
 |---------|--------|-------------|
-| requests.cpu | 3 | CPU total de requests |
-| limits.cpu | 6 | CPU total de límites |
-| limits.memory | 8Gi | Memoria total |
-| pods | 12 | Máximo de pods |
+| requests.cpu | 6 | CPU total de requests |
+| requests.memory | 12Gi | Memoria total de requests |
+| limits.cpu | 10 | CPU total de límites |
+| limits.memory | 20Gi | Memoria total de límites |
+| pods | 40 | Máximo de pods |
+| persistentvolumeclaims | 8 | PVCs máximos |
 
 ### PriorityClass y Scheduling
 
@@ -327,20 +332,20 @@ kubectl get priorityclasses
 
 ```bash
 # Ver HPA
-kubectl get hpa -n apps-production
+kubectl get hpa -n apps-iumbit-prod
 
 # Ver métricas
-kubectl top pods -n apps-production
+kubectl top pods -n apps-iumbit-prod
 
 # Forzar escalado manual
-kubectl scale deployment iumbit-backend --replicas=3 -n apps-production
+kubectl scale deployment iumbit-backend --replicas=3 -n apps-iumbit-prod
 
 # Verificar ResourceQuota
-kubectl get resourcequota -n apps-production
+kubectl get resourcequota -n apps-iumbit-prod
 
 # Verificar PriorityClasses
 kubectl get priorityclasses
 
 # Verificar
-kubectl get pods -n apps-production -l app=iumbit-backend
+kubectl get pods -n apps-iumbit-prod -l app=iumbit-backend
 ```

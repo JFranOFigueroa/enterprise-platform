@@ -275,37 +275,39 @@ kubectl apply -f new-secret.yaml -n apps-dev
 
 1. **Editar el archivo de ResourceQuota:**
    ```bash
-   # Editar platform/policies/quotas/resource-quotas.yaml
-   # Cambiar valores en spec.hard
+   # Editar enterprise-platform-iumbit/environments/prod/values.yaml
+   # Cambiar valores en quota.hard
    ```
 
 2. **Cambiar límites (ejemplo: aumentar limits.cpu de 6 a 8):**
    ```yaml
-   spec:
+   quota:
      hard:
-       requests.cpu: "3"
-       requests.memory: 4Gi
-       limits.cpu: "8"      # Cambiado de 6 a 8
-       limits.memory: 8Gi
-       pods: "12"
+       requests.cpu: "6"
+       requests.memory: 12Gi
+       limits.cpu: "10"     # Cambiado de 10 a 12
+       limits.memory: 20Gi
+       pods: "40"
+       persistentvolumeclaims: "8"
    ```
 
 3. **Push a Git → ArgoCD sincroniza automáticamente**
 
 4. **Verificar:**
    ```bash
-   kubectl get resourcequota -n apps-production
-   kubectl describe resourcequota apps-resource-quota -n apps-production
+   kubectl get resourcequota -n apps-iumbit-prod
+   kubectl describe resourcequota apps-resource-quota -n apps-iumbit-prod
    ```
 
-### ResourceQuota Actual (apps-production)
+### ResourceQuota actual (IUMBIT prod, app repo)
 | Recurso | Límite |
 |---------|--------|
-| requests.cpu | 3 |
-| requests.memory | 4Gi |
-| limits.cpu | 6 |
-| limits.memory | 8Gi |
-| pods | 12 |
+| requests.cpu | 6 |
+| requests.memory | 12Gi |
+| limits.cpu | 10 |
+| limits.memory | 20Gi |
+| pods | 40 |
+| persistentvolumeclaims | 8 |
 
 ---
 
@@ -319,7 +321,7 @@ kubectl apply -f new-secret.yaml -n apps-dev
 
 1. **Editar el ConfigMap de la aplicación:**
    ```bash
-   # Editar applications/iumbit/values-production.yaml
+   # Editar enterprise-platform-iumbit/environments/prod/values.yaml
    # Buscar backend.javaOpts
    ```
 
@@ -333,8 +335,8 @@ kubectl apply -f new-secret.yaml -n apps-dev
 
 4. **Verificar:**
    ```bash
-   kubectl get configmap iumbit-config -n apps-production -o yaml
-   kubectl get pods -n apps-production -l app.kubernetes.io/component=backend
+   kubectl get configmap iumbit-config -n apps-iumbit-prod -o yaml
+   kubectl get pods -n apps-iumbit-prod -l app.kubernetes.io/component=backend
    ```
 
 ### JAVA_OPTS Actuales

@@ -1,0 +1,8 @@
+name: "atom"
+repoURL: "https://github.com/JFranOFigueroa/enterprise-platform-atom.git"
+targetRevision: "main"
+gitopsPath: "gitops"
+environments:
+  - "dev"
+  - "qa"
+  - "prod"

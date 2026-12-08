@@ -36,7 +36,7 @@ usage() {
 Enterprise Platform - canonical operator entrypoint
 
 Commands:
-  preflight   Validate profile, inventory, contracts and app_vars without mutating
+  preflight   Validate profile, inventory, platform contracts and registry without mutating
   install     Full bootstrap: OS, RKE2, ArgoCD and GitOps state
   repair      Reconcile GitOps state on an already deployed cluster
   verify      Run the single convergence gate without mutating
@@ -49,7 +49,6 @@ Profiles:
 
 Common options:
   --workers           Use multi-node inventory where supported
-  --app <name>        Limit repair to one business application
   --hard-refresh      Force ArgoCD hard refresh during repair
   --timeout <sec>     Verify timeout
   --interval <sec>    Verify poll interval
@@ -74,7 +73,8 @@ needs_ssh_fix() {
 
 fix_ssh_keys() {
     local tmp_key_dir="/tmp/enterprise-platform-ssh"
-    mkdir -m 700 -p "$tmp_key_dir"
+    mkdir -p "$tmp_key_dir"
+    chmod 700 "$tmp_key_dir"
     TMP_KEY_DIR="$tmp_key_dir"
 
     local vagrant_dir="${PROJECT_ROOT}/infrastructure/local-lab/vagrant"
@@ -133,21 +133,10 @@ preflight_checks() {
     local contract="${PROJECT_ROOT}/tests/expected-applications/${PROFILE}.apps"
     [[ -f "$contract" ]] || die "Expected-application contract not found: ${contract}"
 
-    local app_vars_file
-    local business_app
-    local app
-    while IFS= read -r app || [[ -n "$app" ]]; do
-        case "$app" in
-            ''|'#'*|platform-*) continue ;;
-        esac
-        business_app="${app%-${TARGET_ENV}}"
-        [[ -d "${PROJECT_ROOT}/applications/${business_app}" ]] || \
-            die "Contract references missing application directory: ${business_app}"
-        app_vars_file="${PROJECT_ROOT}/applications/${business_app}/app_vars/${app}.yml"
-        if [[ ! -f "$app_vars_file" ]]; then
-            die "Missing app_vars for ${app}: ${app_vars_file}. Copy ${PROJECT_ROOT}/tools/templates/app-vars/${app}.yml.example and fill the values"
-        fi
-    done < "$contract"
+    # Business applications are no longer part of the platform contract.
+    # They are independent repositories registered through applications/registry.
+    [[ -d "${PROJECT_ROOT}/applications/registry/apps" ]] || \
+        die "Application registry not found: ${PROJECT_ROOT}/applications/registry/apps"
 
     if [[ ! -f "${SCRIPT_DIR}/playbooks/group_vars/secrets.yml" ]]; then
         warn "secrets.yml is absent; Ansible defaults will be used"
@@ -205,10 +194,6 @@ while [[ $# -gt 0 ]]; do
         --verify)
             EXTRA_ARGS+=("--verify-placeholder")
             shift
-            ;;
-        --app)
-            EXTRA_ARGS+=("--extra-vars" "repair_app=$2")
-            shift 2
             ;;
         --hard-refresh)
             EXTRA_ARGS+=("--extra-vars" "repair_hard_refresh=true")
@@ -326,7 +311,8 @@ if [[ -n "$INVENTORY_FILE" ]]; then
     if needs_ssh_fix && [[ "$inventory_path" != *"hosts-local.yml"* ]] && [[ "$inventory_path" == *"local-lab"* ]]; then
         fix_ssh_keys
         TMP_INV_DIR="/tmp/enterprise-platform-inventory-$(date +%s%N)-$$"
-        mkdir -m 700 -p "${TMP_INV_DIR}"
+        mkdir -p "${TMP_INV_DIR}"
+        chmod 700 "${TMP_INV_DIR}"
         INVENTORY_FILE="$(create_fixed_inventory "$inventory_path" "$TMP_INV_DIR")"
     else
         INVENTORY_FILE="$inventory_path"

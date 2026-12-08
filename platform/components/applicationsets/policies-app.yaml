@@ -4,9 +4,8 @@
 # Deploys PriorityClasses via ArgoCD to EVERY registered cluster.
 #   source: platform/policies/priority-classes/
 #
-# ResourceQuota/LimitRange are environment-specific (namespaces like
-# apps-production) and are managed by platform-quotas.yaml, which only
-# generates for clusters labeled `env-policies: enabled`.
+# ResourceQuota/LimitRange are owned by each application repository together
+# with its namespace. The platform no longer generates quota Applications.
 # =============================================================================
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

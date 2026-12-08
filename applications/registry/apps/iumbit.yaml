@@ -1,0 +1,8 @@
+name: "iumbit"
+repoURL: "https://github.com/JFranOFigueroa/enterprise-platform-iumbit.git"
+targetRevision: "main"
+gitopsPath: "gitops"
+environments:
+  - "dev"
+  - "qa"
+  - "prod"

@@ -16,16 +16,16 @@ IUMI SaaS ──POST /api/v1/tenants──► TPS (FastAPI)
                                         │  4. wait_for_application → hard_refresh → sync Argo CD
                                         │  5. Self-heal en background (~50s) ante errores cacheados
                                         ▼
-                              Argo CD (ApplicationSet tenant-apps)
+                              Argo CD (ApplicationSet iumbit-tenants, app repo IUMBIT)
                                         ▼
                               Namespace tenant-<slug> ← chart IUMBIT (release <slug>-iumbit)
 ```
 
 ## 2. Pre-requisitos
 
-- Argo CD operativo y con el ApplicationSet `tenant-apps` aplicado.
+- Argo CD operativo y con el ApplicationSet `iumbit-tenants` aplicado (app repo IUMBIT).
 - SealedSecrets controller desplegado en `platform-sealed-secrets`.
-- TPS desplegado en `tenant-provisioning` con tokens válidos (`TENANTS_REPO_TOKEN` en `app_vars`, `ARGOCD_TOKEN` auto-inyectado por el rol gitops).
+- TPS desplegado en `apps-tenant-provisioning-prod` desde su app repo con `TENANTS_REPO_TOKEN` y `ARGOCD_TOKEN` provisionados allí (SealedSecret en producción).
 - Repositorio `enterprise-platform-tenants` existente y accesible.
 - Wildcard DNS `*.iumbit.com.mx` → ingress del clúster.
 
@@ -33,9 +33,9 @@ IUMI SaaS ──POST /api/v1/tenants──► TPS (FastAPI)
 
 | Componente | Ubicación en repo | Notas |
 |------------|-------------------|-------|
-| ApplicationSet tenants | `platform/components/applicationsets/tenant-apps.yaml` | Genera `tenant-<slug>` por directorio `tenants/*` |
+| ApplicationSet tenants | `enterprise-platform-iumbit/gitops/tenants-applicationset.yaml` (`iumbit-tenants`) | Genera `tenant-<slug>` por directorio `tenants/*` |
 | SealedSecrets values | `platform/security/sealed-secrets-values.yaml` | Controller en ns `platform-sealed-secrets` |
-| Chart TPS | `applications/tenant-provisioning/` | Deployment + RBAC + ConfigMap + Secret (solo define el servicio) |
+| Chart TPS | `enterprise-platform-tenant-provisioning/chart/` | Deployment + RBAC + ConfigMap + Secret (solo define el servicio) |
 | Código TPS | `/home/pacs/TPS-BUILDS/tenant-provisioning-source/` | FastAPI; build manual con `build.sh` → imagen `nitesoftmx/tenant-provisioning:<tag>` |
 | Template tenant values | `tools/templates/tenant-values.yaml.example` | Shape del values generado por el TPS |
 | ADR | `ADR/ADR-0005 ...md` | Decisión arquitectónica |
@@ -113,20 +113,20 @@ Notas:
 ### 5.1 Ver el estado de todos los tenants
 
 ```bash
-kubectl -n tenant-provisioning exec deploy/tenant-provisioning -- curl -s localhost:8080/api/v1/tenants | jq
+kubectl -n apps-tenant-provisioning-prod exec deploy/tenant-provisioning -- curl -s localhost:8080/api/v1/tenants | jq
 ```
 
 ### 5.2 Ver el estado de un tenant específico
 
 ```bash
-kubectl -n tenant-provisioning exec deploy/tenant-provisioning -- \
+kubectl -n apps-tenant-provisioning-prod exec deploy/tenant-provisioning -- \
   curl -s localhost:8080/api/v1/tenants/acme | jq
 ```
 
 ### 5.3 Crear un tenant manualmente (prueba)
 
 ```bash
-kubectl -n tenant-provisioning exec deploy/tenant-provisioning -- \
+kubectl -n apps-tenant-provisioning-prod exec deploy/tenant-provisioning -- \
   curl -s -X POST localhost:8080/api/v1/tenants \
   -H 'Content-Type: application/json' \
   -d '{"tenantId":"acme","displayName":"ACME","company":"ACME"}' | jq
@@ -135,7 +135,7 @@ kubectl -n tenant-provisioning exec deploy/tenant-provisioning -- \
 ### 5.4 Eliminar un tenant
 
 ```bash
-kubectl -n tenant-provisioning exec deploy/tenant-provisioning -- \
+kubectl -n apps-tenant-provisioning-prod exec deploy/tenant-provisioning -- \
   curl -s -X DELETE localhost:8080/api/v1/tenants/acme | jq
 ```
 
@@ -157,10 +157,10 @@ kubectl -n gitops patch app tenant-acme --type merge \
 
 ## 6. Verificación
 
-- `kubectl -n tenant-provisioning get pods` → `Running`/`Ready`.
-- `kubectl -n tenant-provisioning logs deploy/tenant-provisioning` sin errores.
+- `kubectl -n apps-tenant-provisioning-prod get pods` → `Running`/`Ready`.
+- `kubectl -n apps-tenant-provisioning-prod logs deploy/tenant-provisioning` sin errores.
 - `kubectl -n platform-sealed-secrets get pods` → controller `Running`.
-- `kubectl -n gitops get applicationset tenant-apps` → existe.
+- `kubectl -n gitops get applicationset iumbit-tenants` → existe.
 - Tras crear un tenant: `kubectl -n gitops get app tenant-acme` → `Synced` / `Healthy` y `kubectl get ns tenant-acme` → `Active` con pods IUMBIT.
 - `curl -k https://acme.iumbit.com.mx` responde.
 
@@ -172,7 +172,7 @@ kubectl -n gitops patch app tenant-acme --type merge \
 
 ### El Application no aparece tras crear el tenant
 - Confirmar que el push llegó al repo tenants: `git ls-remote <tenants-url>`.
-- Revisar que el ApplicationSet tenga permiso del source repo: `kubectl -n gitops get appproject enterprise-platform -o yaml | grep sourceRepos`.
+- Revisar que el ApplicationSet tenga permiso del source repo: `kubectl -n gitops get appproject enterprise-apps -o yaml | grep sourceRepos`.
 - Revisar logs del controller de ApplicationSet: `kubectl -n gitops logs -l app.kubernetes.io/name=argocd-applicationset-controller`.
 
 ### El sync falla (tenant no desplegado)
@@ -217,6 +217,6 @@ kubectl -n gitops patch app tenant-acme --type merge \
 
 - ADR-0005: `ADR/ADR-0005 – Arquitectura de Aprovisionamiento Automático Multi-Tenant mediante GitOps.md`
 - Template de values por tenant: `tools/templates/tenant-values.yaml.example`
-- ApplicationSet: `platform/components/applicationsets/tenant-apps.yaml`
-- Chart TPS: `applications/tenant-provisioning/`
+- ApplicationSet: `enterprise-platform-iumbit/gitops/tenants-applicationset.yaml`
+- Chart TPS: `enterprise-platform-tenant-provisioning/chart/`
 - Deployment model: `docs/context.md` (sección 7)

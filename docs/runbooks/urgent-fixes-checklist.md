@@ -10,7 +10,7 @@
 
 ### [ ] 1. CRÍTICO — Reemplazar `sleep 15` por init container verificador
 
-**Archivo:** `applications/iumbit/templates/backend/deployment.yaml:34`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/backend/deployment.yaml:34`
 
 **Problema:**
 ```yaml
@@ -68,7 +68,7 @@ Si cambia el dominio o se agrega otra app, hay que editar la plataforma.
 **Solución:**
 Parametrizar el dominio de Grafana en la plataforma y permitir override por ambiente:
 
-1. Agregar variable en `platform/monitoring/values.yaml` (o equivalente):
+1. Agregar variable en `platform/monitoring/kube-prometheus-stack-values.yaml`:
 ```yaml
 grafana:
   domain: "grafana.localhost"
@@ -82,7 +82,7 @@ hosts:
   - {{ .Values.grafana.domain }}
 ```
 
-3. En el ArgoCD ApplicationSet de plataforma, inyectar el valor por ambiente via `app_vars/` o parameters.
+3. En el app repo correspondiente, ajustar el values del ambiente o el ApplicationSet; la plataforma no inyecta parámetros de negocio.
 
 **Criterio de aceptación:** Ningún archivo bajo `platform/` contiene dominios, IPs o configuración específica de ninguna aplicación empresarial.
 
@@ -90,7 +90,7 @@ hosts:
 
 ### [ ] 3. MEDIO — Parametrizar puerto de health check
 
-**Archivo:** `applications/iumbit/templates/backend/deployment.yaml:55,63,71`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/backend/deployment.yaml:55,63,71`
 
 **Problema:**
 ```yaml
@@ -118,7 +118,7 @@ backend:
 
 ### [ ] 4. MEDIO — Parametrizar `DB_PORT` en ConfigMap
 
-**Archivo:** `applications/iumbit/templates/configmap.yaml:10`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/configmap.yaml:10`
 
 **Problema:**
 ```yaml
@@ -145,7 +145,7 @@ DB_PORT: {{ .Values.postgresql.service.port | quote }}
 
 ### [ ] 5. MEDIO — Mover `JAVA_OPTS` default de template a values
 
-**Archivo:** `applications/iumbit/templates/configmap.yaml:14`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/configmap.yaml:14`
 
 **Problema:**
 ```yaml
@@ -169,9 +169,9 @@ JAVA_OPTS: {{ .Values.backend.javaOpts | quote }}
 
 ---
 
-### [ ] 6. BAJO — Eliminar URL Cloudflare temporal de `values-dev.yaml`
+### [ ] 6. BAJO — Eliminar URL Cloudflare temporal de `environments/dev/values.yaml`
 
-**Archivo:** `applications/iumbit/values-dev.yaml:85`
+**Archivo:** `enterprise-platform-iumbit/environments/dev/values.yaml:85`
 
 **Problema:**
 ```yaml
@@ -180,7 +180,7 @@ JAVA_OPTS: {{ .Values.backend.javaOpts | quote }}
 URL de túnel temporal que expirará, commiteada al repo.
 
 **Solución:**
-Eliminar la entrada o moverla a `app_vars/iumbit-dev.yml` (gitignored) si aún se necesita.
+Eliminar la entrada o moverla al values/secreto del app repo de IUMBIT si aún se necesita.
 
 **Criterio de aceptación:** No hay URLs temporales en archivos commiteados.
 
@@ -188,7 +188,7 @@ Eliminar la entrada o moverla a `app_vars/iumbit-dev.yml` (gitignored) si aún s
 
 ### [ ] 7. BAJO — Agregar `securityContext` al StatefulSet de PostgreSQL
 
-**Archivo:** `applications/iumbit/templates/postgresql/statefulset.yaml`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/postgresql/statefulset.yaml`
 
 **Problema:** Sin `runAsNonRoot`, `readOnlyRootFilesystem`, ni `capabilities.drop`.
 
@@ -212,7 +212,7 @@ containerSecurityContext:
 
 ### [ ] 8. BAJO — Agregar PodDisruptionBudget para PostgreSQL en producción
 
-**Archivo:** Nuevo template: `applications/iumbit/templates/postgresql/pdb.yaml`
+**Archivo:** Nuevo template: `enterprise-platform-iumbit/chart/templates/postgresql/pdb.yaml`
 
 **Problema:** Sin PDB, maintenance del nodo puede eliminar el único pod de PostgreSQL sin garantía de disponibilidad.
 

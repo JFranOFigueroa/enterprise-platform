@@ -33,10 +33,12 @@ cuando se ejecuta un modo de reparación.
      `Terminating`.
 6. El conjunto esperado de applications y application sets se describe en
    contratos versionados bajo `tests/expected-applications/`.
-7. `app_vars/` se conserva como excepción documentada: Ansible inyecta esos
-   valores en las `Application` de negocio mediante `helm.parameters`. La
-   excepción se compensa con preflight, `no_log`, limpieza de artefactos
-   temporales y documentación de deuda de seguridad.
+7. Las aplicaciones de negocio no forman parte del flujo de plataforma. Viven
+   en repositorios independientes y se registran en
+   `applications/registry/apps/*.yaml`; `app-onboarding` crea `Application
+   app-<name>` y cada repo de app es dueño de su chart, values, secretos,
+   namespaces, quotas y `ApplicationSet` por ambiente. `run-app.sh` es el único
+   entrypoint de ciclo de vida de aplicaciones.
 
 ## Consecuencias
 

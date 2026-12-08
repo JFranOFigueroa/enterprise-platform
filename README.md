@@ -21,10 +21,11 @@ flujo soportado; ver [ADR-0008](ADR/ADR-0008-supported-scope.md).
 - `ansible-core >= 2.13` en el nodo de control; el formato YAML usa el callback
   integrado `ansible.builtin.default`.
 - Repositorio clonado.
-- Archivos `app_vars/<app>-<environment>.yml` aprovisionados fuera de Git.
-  Plantillas redactadas en [tools/templates/app-vars](tools/templates/app-vars/).
-  Se conservan como excepción documentada; ver
-  [ADR-0007](ADR/ADR-0007-canonical-flow.md).
+- Cada aplicación de negocio vive en su propio repositorio y expone
+  `gitops/applicationset.yaml`; la plataforma solo registra metadata en
+  `applications/registry/apps/<app>.yaml`. Ver
+  [app-repository-contract](docs/architecture/app-repository-contract.md) y
+  [ADR-0009](ADR/ADR-0009-app-repository-boundary.md).
 - Para producción, revisar la deuda de seguridad pendiente en
   [docs/security-debt.md](docs/security-debt.md). No se rotan tokens en esta
   intervención.
@@ -70,16 +71,31 @@ sudo ./infrastructure/onprem/scripts/prepare-local.sh
 ```
 
 `verify` es la única compuerta de éxito. Comprueba que existen todas las
-applications esperadas, que están `Synced` y `Healthy`, y que no hay errores
-duros ni objetos en `Terminating`.
+applications de plataforma esperadas, que están `Synced` y `Healthy`, y que no
+hay errores duros ni objetos en `Terminating`. Las Applications de negocio se
+verifican con el entrypoint de apps.
+
+## Aplicaciones de negocio
+
+```bash
+./automation/app/run-app.sh preflight
+./automation/app/run-app.sh sync
+./automation/app/run-app.sh onboard --app tenant-provisioning --apply
+./automation/app/run-app.sh deploy  --app tenant-provisioning
+./automation/app/run-app.sh verify  --app tenant-provisioning
+```
+
+`sync` clona cada app repo en `applications/<app>/` (ignorado por Git).
+`onboard` registra la app en ArgoCD vía `app-onboarding`. `--env` solo aplica a
+`rollback`.
 
 ## Estructura
 
 ```text
 enterprise-platform/
 ├── ADR/                    # Decisiones arquitectónicas
-├── applications/           # Charts consumidores de la plataforma
-├── automation/             # Único entrypoint operativo: run-ansible.sh
+├── applications/           # Registro de apps + clones locales ignorados
+├── automation/             # run-ansible.sh (plataforma) + app/run-app.sh (apps)
 ├── bootstrap/              # ArgoCD app-of-platform
 ├── docs/                   # Documentación activa, runbooks y deuda
 ├── infrastructure/         # local-lab y on-prem
@@ -94,6 +110,7 @@ enterprise-platform/
 - [Guía de despliegue](docs/deployment-guide.md)
 - [Constitución](docs/architecture/platform-constitution.md)
 - [Topología y propiedad](docs/architecture/platform-topology.md)
+- [Contrato de app repos](docs/architecture/app-repository-contract.md)
 - [Runbooks](docs/runbooks/)
 - [Deuda de seguridad](docs/security-debt.md)
 
@@ -109,6 +126,7 @@ enterprise-platform/
 | ADR-0006 | Evolución a arquitectura de plataforma y productos | Proposed |
 | ADR-0007 | Flujo único: install, repair, verify | Accepted |
 | ADR-0008 | Alcance soportado: local-lab y on-prem | Accepted |
+| ADR-0009 | Frontera repo de plataforma / app repos | Accepted |
 
 ## Licencia
 

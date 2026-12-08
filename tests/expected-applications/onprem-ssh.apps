@@ -1,5 +1,3 @@
-atom-production
-iumbit-production
 platform-production-cert-manager
 platform-production-clusterissuers
 platform-production-kube-prometheus-stack
@@ -8,6 +6,4 @@ platform-production-loki
 platform-production-metrics-server
 platform-production-policies
 platform-production-promtail
-platform-production-quotas
 platform-production-sealed-secrets
-tenant-provisioning-production

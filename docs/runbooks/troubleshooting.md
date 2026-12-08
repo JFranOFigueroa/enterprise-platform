@@ -90,7 +90,7 @@ Nota: el gate final ahora falla rápido, tras 120s de gracia para rollouts, si h
 pods `Pending` con condición `PodScheduled=False`/`Unschedulable`, en vez de
 esperar silenciosamente hasta el timeout. En el nodo único de 8 GiB, IUMBIT
 backend usa `requests.memory: 256Mi`/`limits.memory: 1Gi` y la cuota de
-`apps-production` permite `limits.memory: 10Gi` para admitir el rollout.
+`apps-iumbit-prod` permite `limits.memory: 20Gi` para admitir el rollout.
 
 ---
 
@@ -231,7 +231,7 @@ predeterminado no permite señales entre hilos del mismo proceso; `gosu` 1.19
 
 **Diagnóstico (solo lectura):**
 ```bash
-kubectl -n apps-production exec atom-postgresql-0 -c postgresql -- sh -c 'ps aux; cat /proc/1/attr/current'
+kubectl -n apps-atom-prod exec atom-postgresql-0 -c postgresql -- sh -c 'ps aux; cat /proc/1/attr/current'
 uname -a
 cat /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined
 ```
@@ -487,39 +487,40 @@ sudo ufw allow 443/tcp
 **Diagnóstico:**
 ```bash
 # Ver ResourceQuota
-kubectl get resourcequota -n apps-production
-kubectl describe resourcequota apps-resource-quota -n apps-production
+kubectl get resourcequota -n apps-iumbit-prod
+kubectl describe resourcequota apps-resource-quota -n apps-iumbit-prod
 
 # Ver pods evicted
-kubectl get pods -n apps-production --field-selector=status.phase=Failed
+kubectl get pods -n apps-iumbit-prod --field-selector=status.phase=Failed
 
 # Ver eventos
-kubectl get events -n apps-production | grep -i "exceeded\|quota\|evict"
+kubectl get events -n apps-iumbit-prod | grep -i "exceeded\|quota\|evict"
 ```
 
 **Solución:**
 ```bash
 # Opción 1: Reducir resources de pods existentes
-kubectl edit deployment <nombre> -n apps-production
+kubectl edit deployment <nombre> -n apps-iumbit-prod
 # Reducir resources.requests y resources.limits
 
 # Opción 2: Aumentar ResourceQuota
-# Editar platform/policies/quotas/resource-quotas.yaml
-# Cambiar valores en spec.hard
+# Editar enterprise-platform-iumbit/environments/prod/values.yaml
+# Cambiar valores en quota.hard
 # Push a Git → ArgoCD sincroniza
 
 # Opción 3: Eliminar pods innecesarios
-kubectl delete pod <pod-name> -n apps-production
+kubectl delete pod <pod-name> -n apps-iumbit-prod
 ```
 
-### ResourceQuota Actual (apps-production)
+### ResourceQuota actual (IUMBIT prod, app repo)
 | Recurso | Límite |
 |---------|--------|
-| requests.cpu | 3 |
-| requests.memory | 4Gi |
-| limits.cpu | 6 |
-| limits.memory | 8Gi |
-| pods | 12 |
+| requests.cpu | 6 |
+| requests.memory | 12Gi |
+| limits.cpu | 10 |
+| limits.memory | 20Gi |
+| pods | 40 |
+| persistentvolumeclaims | 8 |
 
 ---
 

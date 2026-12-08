@@ -12,9 +12,9 @@ La plataforma CI/CD se compone de dos partes independientes:
 | Parte | Responsabilidad | Propiedad |
 |-------|----------------|-----------|
 | **CI (Jenkins)** | Build, test, push imágenes a DockerHub | Repo Jenkins pipelines |
-| **CD (ArgoCD + GitOps)** | Despliegue declarativo vía Git | Este repo (enterprise-platform) |
+| **CD (ArgoCD + GitOps)** | Despliegue declarativo vía Git | App repo de IUMBIT |
 
-El punto de unión entre ambas es **Git**: CI actualiza image tags en los values files de este repo, y CD (ArgoCD) sincroniza automáticamente.
+El punto de unión entre ambas es **Git**: CI actualiza image tags en los values files del app repo `enterprise-platform-iumbit`, y CD (ArgoCD) sincroniza automáticamente.
 
 ---
 
@@ -36,10 +36,9 @@ Cada ambiente tiene un values file que CI debe actualizar:
 
 | Ambiente | Values File | ArgoCD Application |
 |----------|-------------|-------------------|
-| dev | `applications/iumbit/values-dev.yaml` | `iumbit-dev` |
-| qa | `applications/iumbit/values-qa.yaml` | `iumbit-qa` |
-| staging | `applications/iumbit/values-staging.yaml` | `iumbit-staging` |
-| production | `applications/iumbit/values-production.yaml` | `iumbit-production` |
+| dev | `environments/dev/values.yaml` | `iumbit-dev` |
+| qa | `environments/qa/values.yaml` | `iumbit-qa` |
+| prod | `environments/prod/values.yaml` | `iumbit-prod` |
 
 ---
 
@@ -70,7 +69,7 @@ liquibase:
 - `postgresql.image.tag` — Se gestiona manualmente (upgrade de PostgreSQL)
 - Resources, replicas, HPA — Se gestiona manualmente
 - Ingress hosts/annotations — Se gestiona manualmente
-- Secrets — Se inyectan via `app_vars/` (gitignored)
+- Secrets — Viven en el app repo (SealedSecrets en producción; `values-<env>-secrets.yaml` ignorado en dev/qa)
 
 ---
 
@@ -84,20 +83,21 @@ CI push tags → git commit a main → git push → ArgoCD auto-sync (3min)
 - ArgoCD sync: **automático** (polling cada 3 min)
 - Aprobación: **ninguna**
 
-### QA / STAGING / PRODUCTION (Manual)
+### QA / PROD
 ```
-CI push tags → git commit a branch → git push → Crear PR → Approve → Merge → Sync manual
+CI push tags → git commit a branch → git push → Crear PR → Approve → Merge
 ```
 - Branch target: `cd/iumbit-<env>-<timestamp>` → PR a `main`
-- ArgoCD sync: **manual** (requiere `argocd app sync`)
-- Aprobación: **requerida** (merge del PR)
+- ArgoCD sync: **automático** (el ApplicationSet actual aplica `automated` a
+  todos los ambientes). Si se requiere aprobación en prod, se controla en el PR
+  o cambiando `syncPolicy`/`targetRevision` en el app repo, no en la plataforma.
 
 ---
 
 ## 6. Requisitos para CI (Jenkins)
 
 ### Acceso al Repo
-- Service Account con permisos de **push** a `JFranOFigueroa/enterprise-platform`
+- Service Account con permisos de **push** a `JFranOFigueroa/enterprise-platform-iumbit`
 - Branch principal: `main`
 
 ### Permisos Mínimos
@@ -116,11 +116,11 @@ kubectl get application iumbit-<env> -n gitops -o jsonpath='{.status.sync.status
 
 ### Verificar pods con nueva imagen
 ```bash
-kubectl get pods -n apps-<env> -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.containers[0].image}'
+kubectl get pods -n apps-<app>-<env> -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.containers[0].image}'
 # Debería mostrar: nitesoftmx/iumbit-wildfly-app:v<X.X.X>
 ```
 
-### Sync manual (para qa/staging/production)
+### Sync manual (para dev/qa/prod)
 ```bash
 kubectl patch application iumbit-<env> -n gitops \
   --type merge -p '{"spec":{"syncPolicy":{"automated":{}}}}'
@@ -132,25 +132,25 @@ kubectl patch application iumbit-<env> -n gitops \
 
 ### Opción A: Usando sed (recomendado para pipelines)
 ```bash
-# Actualizar backend tag en values-dev.yaml
-sed -i 's/tag: "v1.0.0-dev.16"/tag: "v1.0.0-dev.18"/' applications/iumbit/values-dev.yaml
+# Actualizar backend tag en environments/dev/values.yaml
+sed -i 's/tag: "v1.0.0-dev.16"/tag: "v1.0.0-dev.18"/' environments/dev/values.yaml
 
 # Commit y push
-git add applications/iumbit/values-dev.yaml
+git add environments/dev/values.yaml
 git commit -m "cd(iumbit): update backend to v1.0.0-dev.18"
-git push origin main
+git push origin main   # app repo enterprise-platform-iumbit
 ```
 
 ### Opción B: Usando yq (más robusto)
 ```bash
-# Actualizar backend tag en values-dev.yaml
-yq -i '.backend.image.tag = "v1.0.0-dev.18"' applications/iumbit/values-dev.yaml
+# Actualizar backend tag en environments/dev/values.yaml
+yq -i '.backend.image.tag = "v1.0.0-dev.18"' environments/dev/values.yaml
 
-# Actualizar frontend tag en values-dev.yaml
-yq -i '.frontend.image.tag = "v1.0.0-dev.5"' applications/iumbit/values-dev.yaml
+# Actualizar frontend tag en environments/dev/values.yaml
+yq -i '.frontend.image.tag = "v1.0.0-dev.5"' environments/dev/values.yaml
 
-# Actualizar liquibase tag en values-dev.yaml
-yq -i '.liquibase.image.tag = "v0.0.1-dev.2"' applications/iumbit/values-dev.yaml
+# Actualizar liquibase tag en environments/dev/values.yaml
+yq -i '.liquibase.image.tag = "v0.0.1-dev.2"' environments/dev/values.yaml
 ```
 
 ---
@@ -177,24 +177,21 @@ Los paths de Ingress y `vueAppApiUrl` ya no contienen la versión del backend:
 Esto significa que el backend debe soportar requests en `/api/v1/` sin prefijo de versión.
 
 ### Retry Policy
-El template `application.yaml.j2` ahora incluye retry con backoff exponencial:
+Los ApplicationSets de los app repos deben incluir retry con backoff exponencial:
 ```yaml
 retry:
-  limit: 5
+  limit: 10
   backoff:
     duration: 5s
     factor: 2
-    maxDuration: 3m
+    maxDuration: 10m
 ```
 
 ### targetRevision Configurable
-El template `application.yaml.j2` soporta `targetRevision` configurable via `app_vars`:
-```yaml
-app_config:
-  targetRevision: "main"  # Default
-  # O para branches específicas:
-  targetRevision: "cd/iumbit-dev-20260727"
-```
+El `gitops/applicationset.yaml` del app repo debe declarar su `targetRevision`
+(por defecto `main`). Para promover una rama de CD se cambia en el app repo, no
+en la plataforma. El registro de plataforma solo apunta al repo y al path
+`gitops/`, no inyecta valores de Helm.
 
 ### Tenant Provisioning Service (fuera de CI)
 La imagen del TPS (`nitesoftmx/tenant-provisioning`) **no** se construye en CI.
@@ -205,5 +202,5 @@ cd /home/pacs/TPS-BUILDS/tenant-provisioning-source
 ./build.sh <tag>   # docker build + push nitesoftmx/tenant-provisioning:<tag>
 ```
 
-Luego se actualiza a mano `image.tag` en `applications/tenant-provisioning/values.yaml` y `values-production.yaml`.
+Luego se actualiza a mano `image.tag` en el app repo de TPS (`chart/values.yaml` y `environments/prod/values.yaml`).
 Ver runbook `docs/runbooks/tenant-provisioning.md`.

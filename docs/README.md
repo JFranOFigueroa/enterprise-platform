@@ -14,6 +14,7 @@ docs/
 ├── environments-architecture.md        # Environment management rules
 ├── architecture/                       # Design documents (Phase 1)
 │   ├── platform-architecture.md        # Vision and 7 principles
+│   ├── app-repository-contract.md      # App repo boundary and registry contract
 │   ├── capability-model.md             # 5 layers, 13 capabilities
 │   ├── platform-topology.md            # Cluster and namespace design
 │   ├── platform-constitution.md        # 15 governing principles

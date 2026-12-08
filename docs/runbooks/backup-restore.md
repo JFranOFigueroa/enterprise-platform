@@ -95,9 +95,9 @@ tar -czf ansible_backup_$(date +%Y%m%d).tar.gz \
   automation/ansible/inventory/ \
   automation/ansible/host_vars/
 
-# Backup de app_vars de cada aplicación
-tar -czf app_vars_backup_$(date +%Y%m%d).tar.gz \
-  applications/*/app_vars/
+# Backup del registro de apps (los secretos viven en cada app repo)
+tar -czf app_registry_backup_$(date +%Y%m%d).tar.gz \
+  applications/registry/
 ```
 
 #### Backup del Repositorio
@@ -164,18 +164,18 @@ kubectl apply -f certmanager_backup.yaml
 # Variables
 APP_NAME="mi-app"
 NAMESPACE="apps-dev"
-APP_PATH="applications/${APP_NAME}"
+APP_PATH="applications/${APP_NAME}"  # clone local del app repo
 
 # Restore de la aplicación
 helm upgrade ${APP_NAME} ${APP_PATH} \
   -n ${NAMESPACE} \
-  -f ${APP_PATH}/values.yaml \
-  -f ${APP_PATH}/values-dev.yaml
+  -f ${APP_PATH}/chart/values.yaml \
+  -f ${APP_PATH}/environments/dev/values.yaml
 
 # Restore de cert-manager
 helm upgrade cert-manager jetstack/cert-manager \
   -n cert-manager \
-  -f platform/cert-manager/values.yaml
+  -f platform/certificates/cert-manager-values.yaml
 ```
 
 ### 3. Restore de ArgoCD Application

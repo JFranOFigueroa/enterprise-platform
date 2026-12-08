@@ -1,0 +1,58 @@
+# =============================================================================
+# Enterprise Platform - Application Onboarding ApplicationSet
+# =============================================================================
+# Watches the platform application registry and creates one ArgoCD Application
+# per registered app. The app repository owns the GitOps manifests (including
+# its environment ApplicationSet); the platform only registers the repository.
+#
+# Registry: applications/registry/apps/<app>.yaml
+# Created:  Application app-<app> -> <repoURL>/<gitopsPath>
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-onboarding
+  namespace: gitops
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/JFranOFigueroa/enterprise-platform.git
+        revision: main
+        requeueAfterSeconds: 60
+        files:
+          - path: applications/registry/apps/*.yaml
+  template:
+    metadata:
+      name: "app-{{ .name }}"
+      labels:
+        app.kubernetes.io/part-of: enterprise-apps
+        app.kubernetes.io/name: "{{ .name }}"
+        app.kubernetes.io/component: onboarding
+        platform.enterprise/managed-by: app-onboarding
+    spec:
+      project: enterprise-apps
+      source:
+        repoURL: "{{ .repoURL }}"
+        targetRevision: "{{ .targetRevision | default \"main\" }}"
+        path: "{{ .gitopsPath | default \"gitops\" }}"
+        directory:
+          recurse: true
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: gitops
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 10
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 10m
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - TimeoutSeconds=300

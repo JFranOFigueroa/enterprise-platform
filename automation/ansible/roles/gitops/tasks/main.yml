@@ -53,9 +53,9 @@
 # it must be a path visible on the server:
 #   - hosts-local.yml (ansible_connection: local) -> the repo is already on the
 #     server; use project_root (controller == server).
-#   - remote SSH (hosts.yml) -> clone the repo onto the server at
-#     repo_clone_dest (the app_vars/secrets stay on the controller and are
-#     injected via helm.parameters, so nothing is lost).
+#   - remote SSH (hosts.yml) -> clone the platform repo onto the server at
+#     repo_clone_dest. Application repositories are not cloned by this role;
+#     ArgoCD reads them directly through app-onboarding.
 # Controller-side file lookups (template src, overlay checks) must use
 # project_root, which always points at the controller's clone.
 # =============================================================================
@@ -250,19 +250,14 @@
 #
 #   ArgoCD OWNS (this role only WAITS for them to appear):
 #     - everything under platform/components/applicationsets/ : local-path-provisioner,
-#       clusterissuers, priority-classes, quotas, cert-manager, monitoring,
-#       logging, metrics-server, sealed-secrets
+#       clusterissuers, priority-classes, cert-manager, monitoring,
+#       logging, metrics-server, sealed-secrets, app-onboarding
 #     - every workload instantiated by an Application
 #
-#   DOCUMENTED EXCEPTION: the ArgoCD Application objects for the business apps
-#   (iumbit, atom, tenant-provisioning) are still applied by this role, because
-#   they carry secrets in spec.source.helm.parameters injected from the gitignored
-#   app_vars/<app>.yml. Moving them into bootstrap/gitops/applications/ would
-#   require committing those secrets. Consequences of the exception:
-#     - those Application CRs are not self-healed by ArgoCD
-#     - anyone with read access to the gitops namespace can read the secrets
-#   Closing it requires moving first-party app secrets to SealedSecrets, the
-#   mechanism tenants already use. Tracked as follow-up work.
+#   Business applications are not deployed by this role. They live in
+#   independent repositories and are registered through the platform's
+#   app-onboarding ApplicationSet. This role only bootstraps the AppProject
+#   that gives those repositories a GitOps boundary.
 #
 # The waits below are therefore polls, not applies: they preserve the ordering
 # guarantees the removed applies provided (StorageClass and PriorityClass must
@@ -335,6 +330,14 @@
     cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/platform/components/project.yaml"
   register: project_result
   changed_when: "'created' in project_result.stdout or 'configured' in project_result.stdout"
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Apply ArgoCD AppProject for first-party app repositories
+  ansible.builtin.command:
+    cmd: "{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} apply -f {{ repo_dest }}/bootstrap/gitops/argocd/enterprise-apps-project.yaml"
+  register: app_project_result
+  changed_when: "'created' in app_project_result.stdout or 'configured' in app_project_result.stdout"
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
@@ -625,112 +628,11 @@
       ansible.builtin.include_tasks: cert-manager-fallback.yml
 
 # =============================================================================
-# TPS ArgoCD token (ADR-0005)
-# The Tenant Provisioning Service needs an ArgoCD API token (secrets.argocdToken)
-# to trigger tenant syncs. It is generated here, AFTER ArgoCD is ready, so the
-# deploy loop below can inject it into the tenant-provisioning Application on
-# first install - no manual step required. Re-runs reuse the token already
-# present in the tenant-provisioning-secrets Secret (idempotent).
+# Applications are out of scope for the platform role.
+# Business applications live in independent repositories and are registered by
+# platform/components/applicationsets/app-onboarding.yaml. Their namespaces,
+# quotas, secrets and lifecycle are owned by the app repositories.
 # =============================================================================
-
-- name: TPS | Check if tenant-provisioning is active in this environment
-  ansible.builtin.set_fact:
-    tps_active: >-
-      {% set entry = applications | default([]) | selectattr('name', 'equalto', 'tenant-provisioning') | first | default(None) -%}
-      {{ (entry is not none) and (entry.environments is not defined or target_environment in entry.environments) }}
-
-- name: TPS | Read current ARGOCD_TOKEN from Secret (reuse if present)
-  ansible.builtin.shell: |
-    {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
-      get secret tenant-provisioning-secrets -n tenant-provisioning \
-      -o jsonpath='{.data.ARGOCD_TOKEN}' 2>/dev/null || true
-  register: tps_token_cur
-  changed_when: false
-  failed_when: false
-  no_log: true
-  when: tps_active
-
-- name: TPS | Reuse existing ArgoCD token
-  ansible.builtin.set_fact:
-    argocd_tps_token: "{{ tps_token_cur.stdout | b64decode }}"
-  when: >-
-    tps_active and tps_token_cur.stdout is defined and tps_token_cur.stdout | length > 0 and
-    (tps_token_cur.stdout | b64decode) != 'CHANGE_ME'
-
-# =============================================================================
-# TPS | Token generation must NEVER abort the deployment.
-# If the admin session fails (e.g. the ArgoCD admin password was rotated and
-# argocd-initial-admin-secret no longer matches), degrade gracefully: the TPS
-# deploys without a token (tenant sync triggers disabled) instead of failing
-# the whole playbook. The convergence gate still passes because the TPS
-# Application itself remains Healthy.
-# =============================================================================
-- name: TPS | Generate ArgoCD token (resilient)
-  when: tps_active and argocd_tps_token is not defined
-  block:
-    - name: TPS | Read ArgoCD admin password
-      ansible.builtin.command: >
-        {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
-        get secret argocd-initial-admin-secret -n gitops
-        -o jsonpath='{.data.password}'
-      register: tps_admin_b64
-
-    - name: TPS | Set ArgoCD admin password fact
-      ansible.builtin.set_fact:
-        tps_admin_pass: "{{ tps_admin_b64.stdout | b64decode }}"
-
-    - name: TPS | Create ArgoCD session (admin)
-      ansible.builtin.uri:
-        url: https://127.0.0.1:30443/api/v1/session
-        method: POST
-        body_format: json
-        body:
-          username: admin
-          password: "{{ tps_admin_pass }}"
-        status_code: 200
-        validate_certs: false
-      register: tps_session
-
-    - name: TPS | Generate ArgoCD token for account tps
-      ansible.builtin.uri:
-        url: https://127.0.0.1:30443/api/v1/account/tps/token
-        method: POST
-        body_format: json
-        body:
-          name: tps
-        headers:
-          Authorization: "Bearer {{ tps_session.json.token }}"
-        status_code: 200
-        validate_certs: false
-      register: tps_token_resp
-
-    - name: TPS | Set generated token fact
-      ansible.builtin.set_fact:
-        argocd_tps_token: "{{ tps_token_resp.json.token }}"
-  rescue:
-    - name: TPS | Token generation failed - warn and continue
-      ansible.builtin.debug:
-        msg: >-
-          WARNING: could not generate a new ArgoCD token for the TPS
-          (likely the admin password no longer matches argocd-initial-admin-secret).
-          The TPS will deploy without a token; tenant sync triggers stay disabled.
-          Fix by rotating the token out-of-band or resetting the admin password.
-
-# =============================================================================
-# Application Deployment (Generic)
-# Reads app metadata from applications/<name>/app_vars/<name>.yml
-# Each application is self-contained - no platform-level app-specific config.
-# =============================================================================
-
-- name: Deploy applications
-  ansible.builtin.include_tasks: deploy-application.yml
-  loop: "{{ applications | default([]) }}"
-  loop_control:
-    loop_var: app_entry
-  when: >
-    applications is defined and applications | length > 0 and
-    (app_entry.environments is not defined or target_environment in app_entry.environments) and
-    (repair_app is not defined or repair_app | length == 0 or app_entry.name == repair_app)
 
 - name: Wait for cert-manager ClusterIssuer CRD to be Established
   ansible.builtin.command:
@@ -822,7 +724,7 @@
   ansible.builtin.command:
     cmd: >
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}
-      get applications -n gitops -o json
+      get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps -o json
   register: repair_apps_probe
   changed_when: false
   failed_when: false
@@ -837,7 +739,7 @@
     cutoff="$(date -u -d "@$(( $(date -u +%s) - stuck_after_seconds ))" +%Y-%m-%dT%H:%M:%SZ)"
     operations="$(
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
-        get applications -n gitops \
+        get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps \
         -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.operationState.startedAt}{"|"}{.status.health.status}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"\n"}{end}' \
         2>/dev/null || true
     )"
@@ -872,7 +774,7 @@
     set -eu
     operations="$(
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
-        get applications -n gitops \
+        get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps \
         -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.health.status}{"|"}{.status.operationState.message}{"\n"}{end}' \
         2>/dev/null || true
     )"
@@ -914,14 +816,14 @@
     [ -n "${expected}" ] || exit 0
     rows="$(
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
-        get applications -n gitops \
+        get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps \
         -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.revision}{","}{range .status.sync.revisions[*]}{.}{","}{end}{"\n"}{end}' \
         2>/dev/null || true
     )"
     [ -n "${rows}" ] || exit 0
     printf '%s\n' "${rows}" | while IFS='|' read -r name revisions; do
       [ -n "${name}" ] || continue
-      case "${name}" in platform-*) continue ;; esac
+      case "${name}" in platform-*|app-of-platform) ;; *) continue ;; esac
       case ",${revisions}," in *",${expected},"*) continue ;; esac
       printf '%s ' "${name}"
     done
@@ -941,14 +843,14 @@
     set -eu
     rows="$(
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} \
-        get applications -n gitops \
+        get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps \
         -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.operationState.phase}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"\n"}{end}' \
         2>/dev/null || true
     )"
     [ -n "${rows}" ] || exit 0
     printf '%s\n' "${rows}" | while IFS='|' read -r name phase sync health; do
       [ -n "${name}" ] || continue
-      case "${name}" in platform-*) continue ;; esac
+      case "${name}" in platform-*|app-of-platform) ;; *) continue ;; esac
       if [ "${phase}" = "Failed" ] || [ "${sync}" = "OutOfSync" ] || \
          [ "${health}" = "Degraded" ] || [ "${health}" = "Missing" ]; then
         printf '%s ' "${name}"
@@ -964,15 +866,6 @@
   ansible.builtin.set_fact:
     repair_sync_apps: "{{ (repair_sync_apps.split() + repair_failed_collect.stdout.split()) | unique | join(' ') }}"
   when: repair_mode | bool
-
-- name: Repair | Reuse ArgoCD admin password when available
-  ansible.builtin.set_fact:
-    repair_admin_pass: "{{ tps_admin_pass }}"
-  when: >-
-    repair_mode | bool and
-    repair_sync_apps | default('') | length > 0 and
-    tps_admin_pass is defined
-  no_log: true
 
 - name: Repair | Read ArgoCD admin password
   ansible.builtin.command: >
@@ -1008,16 +901,6 @@
     repair_mode | bool and
     repair_sync_apps | default('') | length > 0 and
     repair_admin_pass is not defined
-
-- name: Repair | Reuse ArgoCD admin session when available
-  ansible.builtin.set_fact:
-    repair_admin_token: "{{ tps_session.json.token }}"
-  when: >-
-    repair_mode | bool and
-    repair_sync_apps | default('') | length > 0 and
-    tps_session is defined and tps_session.json is defined and
-    tps_session.json.token is defined
-  no_log: true
 
 - name: Repair | Create ArgoCD admin session
   ansible.builtin.uri:
@@ -1250,76 +1133,13 @@
     msg: "Repaired ArgoCD sync operations; refreshed and re-synced: {{ repair_sync_apps }} (terminated: {{ stuck_sync_apps }})"
   when: repair_mode | bool and (repair_sync_apps | default('') | length > 0)
 
-- name: Repair | Replace StatefulSet pods stuck on an old revision
-  ansible.builtin.shell: |
-    set -eu
-    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    namespace=apps-production
-    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
-    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.currentRevision}{" "}{.status.updateRevision}{"\n"}{end}')
-    printf '%s\n' "${revisions}" | while read -r sts current update; do
-      [ -n "${sts}" ] || continue
-      [ -n "${current}" ] && [ -n "${update}" ] || continue
-      [ "${current}" != "${update}" ] || continue
-      pods=$(${kubectl_bin} -n "${namespace}" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.controller-revision-hash}{" "}{.metadata.ownerReferences[0].name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}')
-      printf '%s\n' "${pods}" | while read -r pod rev owner deleting; do
-        [ -n "${pod}" ] || continue
-        [ "${owner}" = "${sts}" ] || continue
-        [ -z "${deleting}" ] || continue
-        [ -n "${rev}" ] && [ "${rev}" != "${update}" ] || continue
-        ${kubectl_bin} -n "${namespace}" delete pod "${pod}" --wait=false
-        echo "deleted stale StatefulSet pod ${pod} for ${sts}"
-      done
-    done
-  register: repair_stale_statefulset_pods
-  changed_when: repair_stale_statefulset_pods.stdout | length > 0
-  when: repair_mode | bool
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-
-- name: Repair | Wait for StatefulSet pods on updated revision
-  ansible.builtin.shell: |
-    set -eu
-    kubectl_bin="{{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }}"
-    namespace=apps-production
-    ${kubectl_bin} get namespace "${namespace}" >/dev/null 2>&1 || exit 0
-    revisions=$(${kubectl_bin} -n "${namespace}" get statefulsets -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.currentRevision}{" "}{.status.updateRevision}{"\n"}{end}')
-    printf '%s\n' "${revisions}" | while read -r sts current update; do
-      [ -n "${sts}" ] || continue
-      [ -n "${update}" ] || continue
-      attempt=0
-      while [ "${attempt}" -lt {{ repair_statefulset_rollout_retries | default(36) | int }} ]; do
-        status="$(${kubectl_bin} -n "${namespace}" get sts "${sts}" -o jsonpath='{.status.currentRevision}{"|"}{.status.readyReplicas}{"|"}{.spec.replicas}' 2>/dev/null || true)"
-        actual="${status%%|*}"
-        rest="${status#*|}"
-        ready="${rest%%|*}"
-        desired="${rest#*|}"
-        [ -n "${ready}" ] || ready=0
-        [ -n "${desired}" ] || desired=1
-        if [ "${actual}" = "${update}" ] && [ "${ready}" = "${desired}" ]; then
-          break
-        fi
-        attempt=$((attempt + 1))
-        [ "${attempt}" -lt {{ repair_statefulset_rollout_retries | default(36) | int }} ] || {
-          echo "statefulset ${sts} did not converge (current=${actual}, update=${update}, ready=${ready}/${desired})" >&2
-          exit 1
-        }
-        sleep {{ repair_statefulset_rollout_delay | default(10) | int }}
-      done
-    done
-  register: repair_statefulset_rollout_wait
-  changed_when: false
-  when: repair_mode | bool
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-
 - name: Repair - hard refresh ArgoCD objects
   ansible.builtin.shell: |
     set -e
-    for app in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applications -n gitops -o name); do
+    for app in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applications -n gitops -l app.kubernetes.io/part-of!=enterprise-apps -o name); do
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} annotate "$app" -n gitops argocd.argoproj.io/refresh=hard --overwrite || true
     done
-    for appset in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applicationsets -n gitops -o name); do
+    for appset in $({{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} get applicationsets -n gitops -l app.kubernetes.io/part-of!=enterprise-apps -o name); do
       {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} annotate "$appset" -n gitops argocd.argoproj.io/refresh=hard --overwrite || true
     done
   changed_when: false
@@ -1354,54 +1174,6 @@
 - name: Final gate - show current state
   ansible.builtin.debug:
     msg: "{{ gate_status_report.stdout_lines }}"
-
-- name: Final gate - collect PostgreSQL diagnostics when degraded
-  ansible.builtin.shell: |
-    set +e
-    for app in atom-production iumbit-production; do
-      echo "=== ${app} ArgoCD operation ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n gitops get application "${app}" -o jsonpath='{.status.operationState.phase}{" | "}{.status.operationState.message}{" | synced revision: "}{.status.sync.revision}{"\n"}'
-    done
-    for sts in atom-postgresql iumbit-postgresql; do
-      echo "=== ${sts} statefulset ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get sts "${sts}" -o yaml
-      echo "=== ${sts} pods ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pods -l app.kubernetes.io/component=postgresql -o wide
-      echo "=== ${sts} claims ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pvc -l app.kubernetes.io/component=postgresql
-      echo "=== ${sts} template probe ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get sts "${sts}" -o jsonpath='{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe}{"\n"}'
-    done
-    for pod in atom-postgresql-0 iumbit-postgresql-0; do
-      echo "=== ${pod} describe ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production describe pod "${pod}"
-      echo "=== ${pod} live probe ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production get pod "${pod}" -o jsonpath='STARTUP={.spec.containers[?(@.name=="postgresql")].startupProbe}{"\n"}READINESS={.spec.containers[?(@.name=="postgresql")].readinessProbe}{"\n"}'
-      echo "=== ${pod} current logs ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --tail=120
-      echo "=== ${pod} previous logs ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production logs "pod/${pod}" -c postgresql --previous --tail=120
-      echo "=== ${pod} pg checks ==="
-      {{ rke2_bin }}/kubectl --kubeconfig {{ rke2_kubeconfig }} -n apps-production exec "${pod}" -c postgresql -- sh -c 'ps aux; pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; pg_isready; ls -la /var/lib/postgresql/data/pgdata/PG_VERSION /run/postgresql' || true
-    done
-  register: postgres_gate_diag
-  changed_when: false
-  failed_when: false
-  when: >-
-    'STATUS: DEGRADED' in gate_status_report.stdout or
-    'health=Missing' in gate_status_report.stdout or
-    'health=Degraded' in gate_status_report.stdout or
-    'health=Progressing' in gate_status_report.stdout or
-    'SyncError' in gate_status_report.stdout or
-    'synced revision=' in gate_status_report.stderr | default('') or
-    'startupProbe does not use TCP pg_isready' in gate_status_report.stderr | default('')
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-
-- name: Final gate - report PostgreSQL diagnostics
-  ansible.builtin.debug:
-    msg: "{{ postgres_gate_diag.stdout_lines | default([]) }}"
-  when: postgres_gate_diag is defined and not postgres_gate_diag.skipped | default(false)
 
 - name: Final gate - expected state convergence
   ansible.builtin.command:

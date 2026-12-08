@@ -194,10 +194,10 @@ Implementación
 Componentes entregados en el repositorio de la plataforma:
 
 Fase 1 – SealedSecrets: platform/security/sealed-secrets-values.yaml, entrada sealed-secrets en platform/components/platform-apps.yaml (chart bitnami-labs/sealed-secrets v2.17.3) y sourceRepos actualizado en platform/components/project.yaml.
-Fase 2 – Chart IUMBIT: applications/iumbit/templates/secrets.yaml soporta SealedSecret condicional (secrets.sealed=true) con encryptedData, manteniendo compatibilidad con el Secret plano para uso local.
-Fase 3 – ApplicationSet de tenants: platform/components/tenant-apps.yaml genera una Application por directorio tenants/* del repositorio de tenants, desplegando el chart de IUMBIT en el namespace tenant-<slug>.
-Fase 4 – Tenant Provisioning Service: applications/tenant-provisioning con chart Helm (deployment, service, configmap, secrets, rbac, hpa, ingress) que referencia la imagen versionada nitesoftmx/tenant-provisioning. El código fuente y el build de la imagen NO viven en el repositorio de la plataforma: están en la máquina de build en /home/pacs/TPS-BUILDS/tenant-provisioning-source/ (FastAPI: main.py, config.py, schemas.py, gitops.py, secrets_engine.py, status.py; Dockerfile; build.sh manual) y la imagen se versiona/push con ./build.sh <tag>.
-Fase 4c – Despliegue: tenant-provisioning registrado en automation/ansible/playbooks/group_vars/all.yml y app_vars/tenant-provisioning-production.yml listo para parámetros reales.
+Fase 2 – Chart IUMBIT: el app repo enterprise-platform-iumbit/chart/templates/secrets.yaml soporta SealedSecret condicional (secrets.sealed=true) con encryptedData, manteniendo compatibilidad con el Secret plano para uso local.
+Fase 3 – ApplicationSet de tenants: enterprise-platform-iumbit/gitops/tenants-applicationset.yaml genera una Application por directorio tenants/* del repositorio de tenants, desplegando el chart de IUMBIT en el namespace tenant-<slug>.
+Fase 4 – Tenant Provisioning Service: enterprise-platform-tenant-provisioning/chart con chart Helm (deployment, service, configmap, secrets, rbac, hpa, ingress) que referencia la imagen versionada nitesoftmx/tenant-provisioning. El código fuente y el build de la imagen NO viven en el repositorio de la plataforma: están en la máquina de build en /home/pacs/TPS-BUILDS/tenant-provisioning-source/ (FastAPI: main.py, config.py, schemas.py, gitops.py, secrets_engine.py, status.py; Dockerfile; build.sh manual) y la imagen se versiona/push con ./build.sh <tag>.
+Fase 4c – Despliegue: tenant-provisioning registrado en applications/registry/apps/tenant-provisioning.yaml; chart, secretos y ApplicationSet viven en su app repo (ver ADR-0009).
 
 Contrato de la API del TPS (consumida por IUMI):
 

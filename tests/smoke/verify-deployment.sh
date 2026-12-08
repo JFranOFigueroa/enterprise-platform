@@ -17,7 +17,7 @@ INTERVAL=10
 REPORT_ONLY=false
 ALLOW_DEGRADED=false
 EXPECTED_REVISION=""
-APP_NAMESPACE="${EP_APP_NAMESPACE:-apps-production}"
+APP_NAMESPACE="${EP_APP_NAMESPACE:-}"
 UNSCHEDULABLE_GRACE="${EP_UNSCHEDULABLE_GRACE:-120}"
 
 while [[ $# -gt 0 ]]; do
@@ -138,6 +138,7 @@ done < <(read_contract "$EXPECTED_SETS_FILE")
 
 declare -A APP_SYNC APP_HEALTH APP_OPERATION APP_CONDITIONS APP_DELETION APP_MESSAGES APP_REVISIONS SET_CONDITIONS
 APP_UNEXPECTED=()
+PROBE_ERRORS=()
 
 collect_state() {
     APP_SYNC=()
@@ -150,7 +151,7 @@ collect_state() {
     SET_CONDITIONS=()
     APP_UNEXPECTED=()
 
-    local row name sync health operation deletion message conditions revision
+    local name sync health operation deletion message conditions revision
     while IFS='|' read -r name sync health operation deletion message conditions revision; do
         [[ -z "$name" ]] && continue
         case "$name" in
@@ -163,7 +164,7 @@ collect_state() {
         APP_MESSAGES["$name"]="${message:-}"
         APP_CONDITIONS["$name"]="${conditions:-}"
         APP_REVISIONS["$name"]="${revision:-}"
-    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"|"}{.status.sync.revision}{","}{range .status.sync.revisions[*]}{.}{","}{end}{"\n"}{end}' 2>/dev/null)
+    done < <("${KUBECTL}" "${KUBE_ARGS[@]}" get applications -n gitops -l 'app.kubernetes.io/part-of!=enterprise-apps' -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.sync.status}{"|"}{.status.health.status}{"|"}{.status.operationState.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.operationState.message}{"|"}{range .status.conditions[*]}{.type}{","}{end}{"|"}{.status.sync.revision}{","}{range .status.sync.revisions[*]}{.}{","}{end}{"\n"}{end}' 2>/dev/null)
 
     while IFS='|' read -r name conditions; do
         [[ -z "$name" ]] && continue
@@ -247,15 +248,6 @@ check_secret_prerequisites() {
     SECRET_ERRORS=()
     local app
     for app in "${EXPECTED_APPS[@]}"; do
-        if [[ "$app" == "tenant-provisioning-production" ]]; then
-            local token
-            token="$("${KUBECTL}" "${KUBE_ARGS[@]}" get secret tenant-provisioning-secrets -n tenant-provisioning -o jsonpath='{.data.ARGOCD_TOKEN}' 2>/dev/null || true)"
-            if [[ -z "$token" ]]; then
-                SECRET_ERRORS+=("tenant-provisioning-secrets has no ARGOCD_TOKEN")
-            elif [[ "$(printf '%s' "$token" | base64 -d 2>/dev/null)" == "CHANGE_ME" ]]; then
-                SECRET_ERRORS+=("ARGOCD_TOKEN is still CHANGE_ME")
-            fi
-        fi
         if [[ "$app" == platform-production-*kube-prometheus-stack ]]; then
             if ! "${KUBECTL}" "${KUBE_ARGS[@]}" get secret grafana-admin -n platform-monitoring >/dev/null 2>&1; then
                 SECRET_ERRORS+=("grafana-admin secret is missing in platform-monitoring")
@@ -264,20 +256,9 @@ check_secret_prerequisites() {
     done
 }
 
-check_postgres_probe_spec() {
-    PROBE_ERRORS=()
-    local rows sts startup readiness liveness
-    rows="$("${KUBECTL}" "${KUBE_ARGS[@]}" get statefulsets -A -l app.kubernetes.io/component=postgresql -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].startupProbe.tcpSocket.port}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].readinessProbe.tcpSocket.port}{"|"}{.spec.template.spec.containers[?(@.name=="postgresql")].livenessProbe.tcpSocket.port}{"\n"}{end}' 2>/dev/null || true)"
-    while IFS='|' read -r sts startup readiness liveness; do
-        [[ -z "$sts" ]] && continue
-        if [[ "$startup" != "5432" || "$readiness" != "5432" || "$liveness" != "5432" ]]; then
-            PROBE_ERRORS+=("$sts PostgreSQL probes are not TCP 5432")
-        fi
-    done <<< "$rows"
-}
-
 check_unschedulable_pods() {
     local name namespace phase reason message now elapsed
+    [[ -n "$APP_NAMESPACE" ]] || return 0
     now=$(date +%s)
     elapsed=$((now - START))
     if [[ "$REPORT_ONLY" != "true" ]] && (( elapsed < UNSCHEDULABLE_GRACE )); then
@@ -345,7 +326,6 @@ while true; do
     collect_state
     evaluate_state
     check_secret_prerequisites
-    check_postgres_probe_spec
     check_unschedulable_pods
 
     if [[ "$REPORT_ONLY" == "true" ]]; then

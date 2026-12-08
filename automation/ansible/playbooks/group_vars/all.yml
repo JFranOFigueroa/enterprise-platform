@@ -63,14 +63,7 @@ common_packages:
 # onprem_worker_01_node_ip: "192.168.1.101"
 
 # ======================================
-# Applications to deploy
+# Business applications
 # ======================================
-# Each app must have: applications/<name>/app_vars/<name>-<environment>.yml
-# with app metadata (name, namespace, valuesFile, repoPath) and secrets.
-# Ansible loads app_vars/<name>-{{ target_environment }}.yml automatically.
-applications:
-  - name: iumbit
-  - name: atom
-    environments: [production]
-  - name: tenant-provisioning
-    environments: [production]
+# Not declared here. Applications are independent repositories registered via
+# applications/registry/apps/*.yaml and the app-onboarding ApplicationSet.
