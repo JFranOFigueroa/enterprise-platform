@@ -349,6 +349,8 @@ done
 PLAYBOOK_ARGS+=("${FILTERED_ARGS[@]}")
 PLAYBOOK_ARGS+=("--extra-vars" "project_root=${PROJECT_ROOT}")
 
+cd "${SCRIPT_DIR}"
+
 if ansible-playbook "${PLAYBOOK_ARGS[@]}"; then
     PLAYBOOK_RC=0
 else
