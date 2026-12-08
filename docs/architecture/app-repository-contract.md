@@ -38,6 +38,32 @@ with `ref: values` points at the repository root, and the chart source uses
 outside `chart/`, so a bare relative path would resolve under the chart
 directory and fail.
 
+## Per-environment isolation
+
+Every environment Application in an app repository shares the cluster with the
+other environments. The chart must therefore avoid fixed names for
+cluster-scoped resources and for resources that live outside the environment
+namespace:
+
+- Cluster-scoped resources such as `ClusterRole` and `ClusterRoleBinding` must
+  include the environment in their names, for example
+  `tenant-provisioning-dev-namespaces`.
+- Resources written to the `gitops` namespace (roles, bindings, repository
+  credentials) must also be environment-scoped or rendered by only one
+  environment.
+- A shared object that must exist once, such as `tenants-repo-credentials`,
+  should be rendered by a single environment through an explicit values flag.
+
+Otherwise ArgoCD reports `SharedResourceWarning`, marks the Applications
+`OutOfSync` and tears the resource ownership between environments. Setting a
+per-environment `fullnameOverride` in each `environments/<env>/values.yaml` is
+the simplest way to enforce this for chart-generated names.
+
+Production values that use `secrets.sealed: true` must contain real
+`SealedSecret` ciphertext for the target cluster. Placeholder strings are not
+valid base64 and keep the production Application `Degraded` by design until an
+operator seals the credentials.
+
 ## Ownership rules
 
 | Resource | Owner |
