@@ -6,6 +6,7 @@
 
 | Runbook | Propósito |
 |---------|-----------|
+| [Platform Deployment](platform-deployment.md) | Despliegue completo y criterios de éxito verificables |
 | [Day 2 Operations](day2-operations.md) | Operaciones comunes: restart, scale, update |
 | [Troubleshooting](troubleshooting.md) | Diagnóstico y resolución de problemas |
 | [Backup & Restore](backup-restore.md) | Procedimientos de backup y restore |

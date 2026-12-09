@@ -1,7 +1,7 @@
 # Enterprise Platform - Guía de despliegue
 
 > Flujo soportado: local-lab y on-prem.
-> Última actualización: 2026-11-18
+> Última actualización: 2026-12-08
 
 Todas las operaciones se ejecutan desde la raíz del repositorio con un único
 entrypoint:
@@ -9,6 +9,10 @@ entrypoint:
 ```text
 automation/ansible/run-ansible.sh
 ```
+
+Para el procedimiento paso a paso con criterios de éxito verificables y
+recuperación de fallos, ver
+[runbooks/platform-deployment.md](runbooks/platform-deployment.md).
 
 Los perfiles soportados son:
 
@@ -28,12 +32,17 @@ Ver [ADR-0007](../ADR/ADR-0007-canonical-flow.md) y
 
 ### Comunes
 
-- Git, Helm y `kubectl`.
-- `ansible-core >= 2.13` en el nodo de control.
-- Repositorio clonado.
-- Acceso de red a los nodos y al repo Git desde el cluster.
+- Git y `ansible-core >= 2.13` en el nodo de control.
+- Repositorio clonado en la rama correcta (`main`).
+- `sudo` disponible para Ansible (`become: true`).
+- Acceso de red a los nodos, GitHub, registros de imágenes y charts Helm.
 - Para aplicaciones: acceso a sus repositorios Git y las credenciales de
   ArgoCD si son privados.
+
+`install` no requiere Helm ni `kubectl` instalados en el nodo de control: el rol
+GitOps instala Helm en el nodo objetivo y el gate usa el `kubectl` de RKE2
+(`/var/lib/rancher/rke2/bin/kubectl`) cuando está disponible. Helm/kubectl solo
+hacen falta para operaciones manuales.
 
 Las aplicaciones de negocio viven en repositorios independientes. La plataforma
 no contiene charts, `app_vars` ni secretos de aplicación. Ver
@@ -69,6 +78,10 @@ cp automation/ansible/playbooks/group_vars/secrets.yml.example \
 # Editar onprem_master_node_ip
 ```
 
+Si el repositorio está clonado como `root`, ejecuta los comandos de despliegue
+con `sudo`. Si pertenece a tu usuario y tienes `sudo` sin contraseña, puedes
+ejecutarlos sin `sudo`.
+
 ## 2. Preflight
 
 `preflight` no muta nada. Valida inventario, contratos de estado esperado de
@@ -91,8 +104,14 @@ plataforma, registro de aplicaciones y herramientas disponibles.
 ./automation/ansible/run-ansible.sh install --profile onprem-local
 ```
 
-La instalación termina con la única compuerta de convergencia. No es necesario
-ejecutar `verify` a continuación.
+La instalación termina con la compuerta de convergencia: busca `failed=0` y
+`[verify-deployment] OK` en la salida. Ejecutar `verify` por separado es
+opcional pero recomendado para conservar evidencia independiente; ambos deben
+terminar con `exit 0`.
+
+La primera instalación puede tardar varios minutos. En el lab single-node de
+referencia tardó ~17 minutos; redirige la salida a un log si necesitas evitar
+cortes de terminal.
 
 ## 4. Reparación de un cluster ya desplegado
 
@@ -148,7 +167,8 @@ El gate ignora Applications con label
 negocio se valida con `automation/app/run-app.sh verify --app <name>`.
 
 Un `exit 0` significa estado esperado de plataforma completo, no sólo “las apps
-que existen están verdes”.
+que existen están verdes”. Criterios completos de éxito y evidencia:
+[runbooks/platform-deployment.md](runbooks/platform-deployment.md#1-definición-de-éxito).
 
 ## 6. Agregar una aplicación
 
@@ -190,6 +210,11 @@ kubectl -n gitops get secret argocd-initial-admin-secret \
 
 ## 8. Troubleshooting
 
+Antes de diagnosticar, confirma que el repo está actualizado: los errores de
+scripts sin bit ejecutable y de `run-ansible.sh` ejecutando desde el directorio
+incorrecto se corrigieron en `c2b1f09` y `6a09c4e`.
+
+- [Despliegue y criterios de éxito](runbooks/platform-deployment.md)
 - [Operación diaria](runbooks/day2-operations.md)
 - [Diagnóstico](runbooks/troubleshooting.md)
 - [Backup y restore](runbooks/backup-restore.md)

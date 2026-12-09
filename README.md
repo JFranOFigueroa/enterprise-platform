@@ -108,6 +108,7 @@ enterprise-platform/
 
 - [Contexto histórico](docs/context.md)
 - [Guía de despliegue](docs/deployment-guide.md)
+- [Runbook de despliegue y éxito](docs/runbooks/platform-deployment.md)
 - [Constitución](docs/architecture/platform-constitution.md)
 - [Topología y propiedad](docs/architecture/platform-topology.md)
 - [Contrato de app repos](docs/architecture/app-repository-contract.md)

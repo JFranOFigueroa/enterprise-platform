@@ -26,6 +26,7 @@ docs/
 │   ├── final-blueprint.md              # 10 architectural views
 │   └── bonus.md                        # Additional insights
 ├── runbooks/                           # Operational guides
+│   ├── platform-deployment.md          # End-to-end deploy and success criteria
 │   ├── day2-operations.md              # Common operations
 │   ├── troubleshooting.md              # Problem diagnosis
 │   ├── backup-restore.md               # Backup procedures
@@ -49,9 +50,10 @@ docs/
 
 ### For Platform Engineers
 1. [Deployment Guide](deployment-guide.md) - Complete deployment instructions
-2. [Code Reference](code-reference.md) - Technical reference
-3. [Runbooks](runbooks/) - Operational procedures
-4. [Architecture](architecture/) - Design decisions
+2. [Platform deployment runbook](runbooks/platform-deployment.md) - Step-by-step deploy and verifiable success criteria
+3. [Code Reference](code-reference.md) - Technical reference
+4. [Runbooks](runbooks/) - Operational procedures
+5. [Architecture](architecture/) - Design decisions
 
 ### For Application Developers
 1. [Deployment Guide - Add an application](deployment-guide.md#6-agregar-una-aplicación) - How to structure apps
@@ -71,6 +73,7 @@ See [ADR/](../ADR/) for all architectural decisions:
 | ADR-0006 | Evolution to Platform & Products architecture | Proposed |
 | ADR-0007 | Canonical platform flow: install, repair, verify | Accepted |
 | ADR-0008 | Supported scope: local-lab and on-prem | Accepted |
+| ADR-0009 | Platform / app repository boundary | Accepted |
 
 > Multi-tenant flow (ADR-0005): IUMI → Tenant Provisioning Service (TPS) → commit to `enterprise-platform-tenants` → Argo CD deploys per-tenant IUMBIT stacks. Source code of the TPS lives OUTSIDE this repo at `/home/pacs/TPS-BUILDS/tenant-provisioning-source/`; the chart here references the versioned image `nitesoftmx/tenant-provisioning`.
 
