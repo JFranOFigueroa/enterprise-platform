@@ -211,7 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n automation/app/run-app.sh
-          bash automation/app/run-app.sh preflight
+          ./automation/app/run-app.sh preflight
 
   ansible-syntax:
     name: ansible syntax
@@ -239,6 +239,11 @@ jobs:
             ansible-playbook --syntax-check -i inventory/onprem/hosts-local.yml "$pb"
             echo "::endgroup::"
           done
+
+      - name: Platform entrypoint preflight from repository root
+        run: |
+          set -euo pipefail
+          ./automation/ansible/run-ansible.sh preflight --profile onprem-local
 
   contract-check:
     name: platform contract

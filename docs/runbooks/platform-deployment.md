@@ -110,6 +110,54 @@ cd -
 ./automation/ansible/run-ansible.sh install --profile local-lab --workers
 ```
 
+### 4.1 Recrear el laboratorio Vagrant desde cero
+
+Si la VM se apagó o se va a reinstalar:
+
+```bash
+cd infrastructure/local-lab/vagrant
+vagrant destroy -f       # destructivo: borra la VM y su disco
+vagrant up
+cd -
+```
+
+Después repite `preflight`, `install` y `verify` con el perfil `local-lab`.
+
+### 4.2 VM manual: usar el perfil `onprem-local`
+
+Si vas a crear la VM manualmente (por ejemplo, Ubuntu 24.04 con IP fija), **no
+uses el perfil `local-lab`**: ese inventario apunta a las IPs de Vagrant. Usa
+`onprem-local`, que ejecuta Ansible en el propio servidor.
+
+Requisitos mínimos de referencia para un nodo con plataforma + monitoring:
+4 vCPU, 8 GiB RAM y 40 GB de disco; ajusta según la carga real.
+
+```bash
+# 1. En la VM recién creada, instala git y clona el repositorio
+sudo apt-get update
+sudo apt-get install -y git
+sudo git clone https://github.com/JFranOFigueroa/enterprise-platform.git \
+  /opt/nitesoftmx/enterprise-platform
+cd /opt/nitesoftmx/enterprise-platform
+
+# 2. Prepara el sistema operativo y las dependencias (swap, kernel, ansible, etc.)
+sudo ./infrastructure/onprem/scripts/prepare-local.sh
+
+# 3. Configura el inventario local
+sudo cp automation/ansible/playbooks/group_vars/secrets.yml.example \
+  automation/ansible/playbooks/group_vars/secrets.yml
+sudo sed -i "s/onprem_master_node_ip:.*/onprem_master_node_ip: \"$(hostname -I | awk '{print $1}')\"/" \
+  automation/ansible/playbooks/group_vars/secrets.yml
+
+# 4. Despliega y demuestra el estado de éxito
+sudo ./automation/ansible/run-ansible.sh preflight --profile onprem-local
+sudo ./automation/ansible/run-ansible.sh install   --profile onprem-local
+sudo ./automation/ansible/run-ansible.sh verify    --profile onprem-local
+```
+
+Si el repositorio pertenece a tu usuario en vez de `root`, puedes omitir
+`sudo` siempre que tu usuario tenga `sudo` sin contraseña.
+
 ## 5. Procedimiento: on-prem por SSH
 
 ```bash
