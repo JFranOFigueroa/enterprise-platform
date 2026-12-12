@@ -253,6 +253,10 @@
       - json
   register: ingress_webhook_config
   changed_when: false
+  failed_when: false
+  until: ingress_webhook_config.stdout | trim | length > 0
+  retries: 30
+  delay: 5
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
