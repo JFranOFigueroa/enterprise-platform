@@ -218,6 +218,94 @@
           stale pods. AppArmor is still blocking nginx reload signals; fix the host
           AppArmor runtime instead of weakening the webhook. See controller logs above.
 
+- name: Ingress webhook | Read admission CA bundle
+  ansible.builtin.command:
+    argv:
+      - "{{ rke2_bin }}/kubectl"
+      - --kubeconfig
+      - "{{ rke2_kubeconfig }}"
+      - get
+      - secret
+      - rke2-ingress-nginx-admission
+      - -n
+      - kube-system
+      - -o
+      - jsonpath={.data.ca}
+  register: ingress_admission_ca
+  changed_when: false
+  failed_when: false
+  until: ingress_admission_ca.stdout | trim | length > 0
+  retries: 30
+  delay: 5
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Ingress webhook | Read validating webhook configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ rke2_bin }}/kubectl"
+      - --kubeconfig
+      - "{{ rke2_kubeconfig }}"
+      - get
+      - validatingwebhookconfigurations
+      - rke2-ingress-nginx-admission
+      - -o
+      - json
+  register: ingress_webhook_config
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Ingress webhook | Find admission webhook index
+  ansible.builtin.set_fact:
+    ingress_webhook_index: >-
+      {{ ((ingress_webhook_config.stdout | from_json).webhooks
+          | map(attribute='name') | list)
+         .index('validate.nginx.ingress.kubernetes.io') }}
+
+- name: Ingress webhook | Read configured CA bundle
+  ansible.builtin.set_fact:
+    ingress_webhook_ca: >-
+      {{ ((ingress_webhook_config.stdout | from_json).webhooks
+          [ingress_webhook_index | int].clientConfig.caBundle) | default('', true) }}
+
+- name: Ingress webhook | Trust the RKE2 admission CA
+  ansible.builtin.command:
+    argv:
+      - "{{ rke2_bin }}/kubectl"
+      - --kubeconfig
+      - "{{ rke2_kubeconfig }}"
+      - patch
+      - validatingwebhookconfigurations
+      - rke2-ingress-nginx-admission
+      - --type=json
+      - -p
+      - >-
+        [{"op":"add","path":"/webhooks/{{ ingress_webhook_index }}/clientConfig/caBundle","value":"{{ ingress_admission_ca.stdout | trim }}"}]
+  when: ingress_webhook_ca | trim != ingress_admission_ca.stdout | trim
+  changed_when: true
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
+- name: Ingress webhook | Verify the RKE2 admission CA is trusted
+  ansible.builtin.command:
+    argv:
+      - "{{ rke2_bin }}/kubectl"
+      - --kubeconfig
+      - "{{ rke2_kubeconfig }}"
+      - get
+      - validatingwebhookconfigurations
+      - rke2-ingress-nginx-admission
+      - -o
+      - jsonpath={.webhooks[?(@.name=="validate.nginx.ingress.kubernetes.io")].clientConfig.caBundle}
+  register: ingress_webhook_ca_after
+  changed_when: false
+  until: ingress_webhook_ca_after.stdout | trim == ingress_admission_ca.stdout | trim
+  retries: 12
+  delay: 5
+  environment:
+    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+
 - name: Deploy ArgoCD
   ansible.builtin.command:
     cmd: >

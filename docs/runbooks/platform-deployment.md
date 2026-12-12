@@ -212,6 +212,7 @@ EP_KUBECTL=/ruta/a/kubectl ./tests/smoke/verify-deployment.sh \
 | `SharedResourceWarning` / apps de una app en `OutOfSync` | Recursos cluster-scoped o en `gitops` con nombres fijos compartidos por ambiente | Nombra los recursos por ambiente (`fullnameOverride` o nombre explícito) |
 | `cannot reference a different revision of the same repository` | Operación de sync vieja pinneada a un commit anterior | Elimina la Application y deja que su ApplicationSet la regenere; si queda `Terminating`, retira el finalizer |
 | `illegal base64 data` en un `SealedSecret` | Valores `REPLACE_WITH_KUBESEAL_*` | Sella los valores reales para el namespace/nombre exactos |
+| `x509: certificate signed by unknown authority` al aplicar un Ingress | El `ValidatingWebhookConfiguration` de RKE2 quedó sin `caBundle` | Actualiza el repositorio y re-ejecuta `install`/`repair`; Ansible repara la CA de forma idempotente |
 
 Para detalles de diagnóstico general, ver
 [troubleshooting.md](troubleshooting.md).
