@@ -24,6 +24,10 @@ ArgoCD Application named `app-<name>`. That Application points at the app
 repository's `gitops/` directory, where the app owns its environment
 ApplicationSet.
 
+Archived application registrations live under `applications/registry/legacy/`.
+Keep them outside `apps/`: the Git file generator can match nested paths under
+`apps/`, which would otherwise register legacy applications again.
+
 Add entries with:
 
 ```bash
