@@ -668,6 +668,9 @@ header_filter_by_lua_block {
 
 ### 16. SealedSecret en estado `no key could decrypt secret (...)`
 
+> **Legacy:** aplica al flujo multi-tenant archivado y al stack IUMBIT anterior.
+> El chart IUMBIT 2.x no despliega tenants.
+
 **Causa:** Con scope `strict`, el controller SealedSecrets desencripta usando el label `namespace/name` **del propio recurso SealedSecret**; `spec.template.metadata.name` se ignora (issue bitnami-labs/sealed-secrets#1543, confirmado en el código fuente v0.30.0). Si el nombre del SealedSecret no coincide con el que se usó al sellar (`kubeseal --name {release}-secrets`), el RSA-OAEP falla aunque la llave sea correcta. **No es una rotación de llaves.**
 
 **Síntomas:**

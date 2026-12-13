@@ -1,157 +1,187 @@
 # CD Contract — IUMBIT
 
 > Contrato entre CI (Jenkins) y CD (ArgoCD/Enterprise Platform).
-> Última actualización: 2026-07-27
+> Última actualización: 2026-12-12
 
 ---
 
 ## 1. Visión General
-
-La plataforma CI/CD se compone de dos partes independientes:
 
 | Parte | Responsabilidad | Propiedad |
 |-------|----------------|-----------|
 | **CI (Jenkins)** | Build, test, push imágenes a DockerHub | Repo Jenkins pipelines |
 | **CD (ArgoCD + GitOps)** | Despliegue declarativo vía Git | App repo de IUMBIT |
 
-El punto de unión entre ambas es **Git**: CI actualiza image tags en los values files del app repo `enterprise-platform-iumbit`, y CD (ArgoCD) sincroniza automáticamente.
+El punto de unión es **Git**: CI actualiza image tags en los values files del app
+repo `enterprise-platform-iumbit` y ArgoCD sincroniza el ambiente correspondiente.
 
 ---
 
 ## 2. Imágenes Docker
 
-| Servicio | Repositorio DockerHub | Patrón de Tag |
-|----------|----------------------|---------------|
-| Backend | `nitesoftmx/iumbit-wildfly-app` | `v<major>.<minor>.<patch>-<env>.<build>` |
-| Frontend | `nitesoftmx/iumbit-nginx-web` | `v<major>.<minor>.<patch>-<env>.<build>` |
-| Liquibase | `nitesoftmx/iumbit-liquibase` | `v<major>.<minor>.<patch>-<env>.<build>` |
+| Servicio | Repositorio DockerHub | Campo de tag |
+|----------|----------------------|--------------|
+| IAM Auth | `nitesoftmx/iumbit-iam-auth` | `iamAuth.image.tag` |
+| Backend Core | `nitesoftmx/iumbit-backend-core` | `backendCore.image.tag` |
+| Backend Checkit | `nitesoftmx/iumbit-backend-checkit` | `backendCheckit.image.tag` |
+| API Gateway | `nitesoftmx/iumbit-api-gateway` | `apiGateway.image.tag` |
+| Shell Web | `nitesoftmx/iumbit-shell-web` | `shellWeb.image.tag` |
+| MF Core Web | `nitesoftmx/iumbit-mf-core-web` | `mfCoreWeb.image.tag` |
+| MF Checkit Web | `nitesoftmx/iumbit-mf-checkit-web` | `mfCheckitWeb.image.tag` |
+| Liquibase Auth | `nitesoftmx/iumbit-liquibase-auth` | `liquibase.auth.image.tag` |
+| Liquibase Core | `nitesoftmx/iumbit-liquibase-core` | `liquibase.core.image.tag` |
+| Liquibase Checkit | `nitesoftmx/iumbit-liquibase-checkit` | `liquibase.checkit.image.tag` |
 
-Ejemplo: `v1.0.0-dev.18`, `v1.0.1-qa.3`
+PostgreSQL, Kafka y el edge proxy se gestionan manualmente:
+
+| Componente | Imagen |
+|------------|--------|
+| PostgreSQL | `postgres:18` |
+| Kafka | `apache/kafka:3.8.0` |
+| Edge Proxy | `nginx:1.29-alpine` |
 
 ---
 
-## 3. Estructura de Values Files
+## 3. Ramas y ambientes
 
-Cada ambiente tiene un values file que CI debe actualizar:
+| Ambiente | Branch | Values File | ArgoCD Application | Sync |
+|----------|--------|-------------|-------------------|------|
+| dev | `dev` | `environments/dev/values.yaml` | `iumbit-dev` | automático |
+| qa | `qa` | `environments/qa/values.yaml` | `iumbit-qa` | manual |
+| prod | `main` | `environments/prod/values.yaml` | `iumbit-prod` | manual |
 
-| Ambiente | Values File | ArgoCD Application |
-|----------|-------------|-------------------|
-| dev | `environments/dev/values.yaml` | `iumbit-dev` |
-| qa | `environments/qa/values.yaml` | `iumbit-qa` |
-| prod | `environments/prod/values.yaml` | `iumbit-prod` |
+El chart y los values se leen de la misma rama. La promoción es
+`dev -> qa -> main` mediante pull request.
 
 ---
 
 ## 4. Campos que CI debe Actualizar
 
-### Backend
-```yaml
-backend:
-  image:
-    tag: "v1.0.0-dev.18"    # ← CI actualiza este campo
-```
+CI sólo cambia tags de imagen. No modifica resources, replicas, ingress,
+secretos, PostgreSQL, Kafka ni el edge proxy.
 
-### Frontend
 ```yaml
-frontend:
+iamAuth:
   image:
-    tag: "v1.0.0-dev.5"     # ← CI actualiza este campo
-```
+    tag: "v0.0.4"
 
-### Liquibase
-```yaml
+backendCore:
+  image:
+    tag: "v0.0.4"
+
+backendCheckit:
+  image:
+    tag: "v0.0.3"
+
+apiGateway:
+  image:
+    tag: "v0.0.2"
+
+shellWeb:
+  image:
+    tag: "v1.0.0-dev.2"
+
+mfCoreWeb:
+  image:
+    tag: "v1.0.0-dev.2"
+
+mfCheckitWeb:
+  image:
+    tag: "v1.0.0-dev.2"
+
 liquibase:
-  image:
-    tag: "v0.0.1-dev.2"     # ← CI actualiza este campo
+  auth:
+    image:
+      tag: "v1.0.0-dev.2"
+  core:
+    image:
+      tag: "v1.0.0-dev.2"
+  checkit:
+    image:
+      tag: "v1.0.0-dev.2"
 ```
 
 ### Campos que CI NO debe tocar
-- `postgresql.image.tag` — Se gestiona manualmente (upgrade de PostgreSQL)
-- Resources, replicas, HPA — Se gestiona manualmente
-- Ingress hosts/annotations — Se gestiona manualmente
-- Secrets — Viven en el app repo (SealedSecrets en producción; `values-<env>-secrets.yaml` ignorado en dev/qa)
+
+- `postgresql.*`, `kafka.*`, `edgeProxy.*`
+- Resources, replicas, cuotas e ingress
+- Secrets y `secrets.sealed`
 
 ---
 
-## 5. Flujo de Despliegue por Ambiente
+## 5. Flujo de Despliegue
 
-### DEV (Automático)
-```
-CI push tags → git commit a main → git push → ArgoCD auto-sync (3min)
-```
-- Branch target: `main`
-- ArgoCD sync: **automático** (polling cada 3 min)
-- Aprobación: **ninguna**
+### DEV (automático)
 
-### QA / PROD
+```text
+CI push imágenes -> commit en branch dev -> push -> ArgoCD auto-sync
 ```
-CI push tags → git commit a branch → git push → Crear PR → Approve → Merge
+
+- Branch target: `dev`
+- Aprobación: ninguna
+
+### QA / PROD (manual)
+
+```text
+CI push imágenes -> branch de promoción -> PR a qa/main -> aprobación -> merge
 ```
-- Branch target: `cd/iumbit-<env>-<timestamp>` → PR a `main`
-- ArgoCD sync: **automático** (el ApplicationSet actual aplica `automated` a
-  todos los ambientes). Si se requiere aprobación en prod, se controla en el PR
-  o cambiando `syncPolicy`/`targetRevision` en el app repo, no en la plataforma.
+
+- Branch target: `cd/iumbit-<env>-<timestamp>`
+- PR: hacia `qa` o `main`
+- ArgoCD sync: manual hasta que el ambiente se valide y se habilite `automated`
 
 ---
 
 ## 6. Requisitos para CI (Jenkins)
 
-### Acceso al Repo
-- Service Account con permisos de **push** a `JFranOFigueroa/enterprise-platform-iumbit`
-- Branch principal: `main`
-
-### Permisos Mínimos
-- `git push` a branches `cd/*`
+- Service Account con permiso de push a `JFranOFigueroa/enterprise-platform-iumbit`
+- Push permitido a `dev`, `qa`, `main` y branches `cd/*`
 - Crear Pull Requests vía GitHub API (opcional, puede ser manual)
+
+No se requiere acceso al repositorio de plataforma.
 
 ---
 
 ## 7. Verificación Post-Deploy
 
-### Verificar que ArgoCD detectó el cambio
 ```bash
-kubectl get application iumbit-<env> -n gitops -o jsonpath='{.status.sync.status}'
-# Debería mostrar: Synced
+kubectl get application iumbit-<env> -n gitops \
+  -o jsonpath='{.status.sync.status}'
+
+kubectl get pods -n apps-iumbit-<env>
+kubectl get pods -n apps-iumbit-<env> -l app.kubernetes.io/component=backend-core \
+  -o jsonpath='{.items[0].spec.containers[0].image}'
+kubectl get pods -n apps-iumbit-<env> -l app.kubernetes.io/component=backend-checkit \
+  -o jsonpath='{.items[0].spec.containers[0].image}'
 ```
 
-### Verificar pods con nueva imagen
-```bash
-kubectl get pods -n apps-<app>-<env> -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].spec.containers[0].image}'
-# Debería mostrar: nitesoftmx/iumbit-wildfly-app:v<X.X.X>
-```
+Endpoints esperados detrás del edge:
 
-### Sync manual (para dev/qa/prod)
-```bash
-kubectl patch application iumbit-<env> -n gitops \
-  --type merge -p '{"spec":{"syncPolicy":{"automated":{}}}}'
-```
+| Path | Servicio |
+|------|----------|
+| `/` | `iumbit-shell-web` |
+| `/core/` | `iumbit-mf-core-web` |
+| `/checkit/` | `iumbit-mf-checkit-web` |
+| `/api/`, `/docs/`, `/actuator/` | `iumbit-api-gateway` |
 
 ---
 
 ## 8. Ejemplo de Actualización desde CI
 
-### Opción A: Usando sed (recomendado para pipelines)
 ```bash
-# Actualizar backend tag en environments/dev/values.yaml
-sed -i 's/tag: "v1.0.0-dev.16"/tag: "v1.0.0-dev.18"/' environments/dev/values.yaml
+# DEV: actualización directa
+yq -i '.backendCore.image.tag = "v0.0.4"' environments/dev/values.yaml
+yq -i '.backendCheckit.image.tag = "v0.0.3"' environments/dev/values.yaml
+yq -i '.iamAuth.image.tag = "v0.0.4"' environments/dev/values.yaml
+yq -i '.apiGateway.image.tag = "v0.0.2"' environments/dev/values.yaml
 
-# Commit y push
 git add environments/dev/values.yaml
-git commit -m "cd(iumbit): update backend to v1.0.0-dev.18"
-git push origin main   # app repo enterprise-platform-iumbit
+git commit -m "cd(iumbit): update dev images"
+git push origin dev
 ```
 
-### Opción B: Usando yq (más robusto)
-```bash
-# Actualizar backend tag en environments/dev/values.yaml
-yq -i '.backend.image.tag = "v1.0.0-dev.18"' environments/dev/values.yaml
-
-# Actualizar frontend tag en environments/dev/values.yaml
-yq -i '.frontend.image.tag = "v1.0.0-dev.5"' environments/dev/values.yaml
-
-# Actualizar liquibase tag en environments/dev/values.yaml
-yq -i '.liquibase.image.tag = "v0.0.1-dev.2"' environments/dev/values.yaml
-```
+Para `qa` y `prod`, aplicar el mismo cambio en la rama correspondiente y abrir
+PR; no hacer push directo.
 
 ---
 
@@ -159,48 +189,35 @@ yq -i '.liquibase.image.tag = "v0.0.1-dev.2"' environments/dev/values.yaml
 
 | Problema | Causa | Solución |
 |----------|-------|---------|
-| ArgoCD no detecta cambio | Polling interval (3min) | Esperar o configurar webhook |
+| ArgoCD no detecta cambio | Polling interval | Esperar o configurar webhook |
 | Sync falla | Image tag no existe en DockerHub | Verificar tag en DockerHub |
-| Pods en CrashLoop | DB no lista | Verificar health checks de PostgreSQL |
-| Liquibase falla | Migración incompatible | Revisar changelog en imagen Docker |
-| Sync automático en prod | Falta sync window | Verificar AppProject syncWindows |
+| Pods en CrashLoop | DB no lista o migración fallida | Revisar Liquibase y logs del pod |
+| Liquibase falla | Changelog incompatible | Revisar imagen y changelog |
+| Edge devuelve 502 | Servicio destino no Ready | Revisar pod y Service del componente |
+| QA/PROD no sincroniza | Sync manual | Ejecutar sync de la Application |
 
 ---
 
 ## 10. Notas de Implementación
 
-### Eliminación de Acoplamiento de Versión
-Los paths de Ingress y `vueAppApiUrl` ya no contienen la versión del backend:
-- **Antes:** `/check-it-1.0.0-dev.16/api/v1/`
-- **Ahora:** `/api/v1/`
+### targetRevision por ambiente
 
-Esto significa que el backend debe soportar requests en `/api/v1/` sin prefijo de versión.
+`gitops/applicationset.yaml` declara `revision` y `namespace` por elemento. El
+chart y el `ref: values` usan `targetRevision: "{{ .revision }}"`. El registro de
+plataforma sigue apuntando a `main/gitops`, que es donde vive el ApplicationSet.
 
-### Retry Policy
-Los ApplicationSets de los app repos deben incluir retry con backoff exponencial:
-```yaml
-retry:
-  limit: 10
-  backoff:
-    duration: 5s
-    factor: 2
-    maxDuration: 10m
-```
+### Routing sin versión
 
-### targetRevision Configurable
-El `gitops/applicationset.yaml` del app repo debe declarar su `targetRevision`
-(por defecto `main`). Para promover una rama de CD se cambia en el app repo, no
-en la plataforma. El registro de plataforma solo apunta al repo y al path
-`gitops/`, no inyecta valores de Helm.
+El edge publica `/api/v1/`, `/core/` y `/checkit/` sin prefijo de versión. Los
+frontends y el gateway deben soportar esas rutas.
 
-### Tenant Provisioning Service (fuera de CI)
-La imagen del TPS (`nitesoftmx/tenant-provisioning`) **no** se construye en CI.
-Es un build manual versionado en la máquina de build:
+### Retry policy
 
-```bash
-cd /home/pacs/TPS-BUILDS/tenant-provisioning-source
-./build.sh <tag>   # docker build + push nitesoftmx/tenant-provisioning:<tag>
-```
+Las Applications mantienen retry con backoff exponencial (5s, 10s, 20s, máximo
+10m, 10 reintentos) y `TimeoutSeconds=900`.
 
-Luego se actualiza a mano `image.tag` en el app repo de TPS (`chart/values.yaml` y `environments/prod/values.yaml`).
-Ver runbook `docs/runbooks/tenant-provisioning.md`.
+### Tenant Provisioning Service (legacy)
+
+El TPS queda fuera del flujo actual. El chart IUMBIT 2.x no implementa el
+contrato multi-tenant y el ApplicationSet de tenants está archivado en
+`enterprise-platform-iumbit/legacy/multi-tenant/`.

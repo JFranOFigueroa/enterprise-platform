@@ -1,7 +1,7 @@
 # Deuda de seguridad conocida
 
 > Estado: documentada, no resuelta en esta intervención.
-> Última actualización: 2026-11-30
+> Última actualización: 2026-12-12
 
 Este registro existe para hacer visible la deuda sin alterar credenciales. Por
 decisión explícita del owner, **no se rotan PATs, tokens ni contraseñas** como
@@ -20,6 +20,8 @@ cual.
 | SEC-006 | Grafana | El secret `grafana-admin` puede crearse con password por defecto si no se configura `grafana_admin_password`. | Definir el valor real en `secrets.yml` antes de despliegues productivos. |
 | SEC-007 | ATOM | Defaults débiles de PostgreSQL estuvieron trackeados en el repo de plataforma. El árbol ya no los contiene; siguen en el historial Git. No se rotaron por decisión del owner. | Confirmar si siguen vigentes; si lo están, rotar y purgar el historial del repo de plataforma. |
 | SEC-008 | TPS | El ingress de producción de TPS puede quedar expuesto sin autenticación (ahora en el app repo de TPS). | Decidir entre uso interno únicamente o habilitar ingress con TLS, auth/IP allowlist y token dedicado. |
+| SEC-009 | IUMBIT legacy | El compose archivado y su `.env` local contienen credenciales del stack monolítico. No se versionan ni se reutilizan en el chart 2.x. | Eliminar el `.env` del workspace y no publicarlo. |
+| SEC-010 | IUMBIT QA | `environments/qa/values.yaml` contiene placeholders `CHANGE_ME_QA_*`; el sync de QA está deshabilitado. | Reemplazar por credenciales reales o SealedSecret antes de habilitar QA. |
 
 ## Controles aplicados en esta intervención
 
@@ -27,6 +29,8 @@ cual.
 - Los manifests temporales se crean con permisos `0600` y se eliminan al finalizar.
 - `preflight` avisa cuando faltan secretos esperados sin modificarlos.
 - `verify` de plataforma ya no inspecciona secretos de apps; cada app repo valida los suyos.
+- El chart IUMBIT 2.x no reutiliza secretos ni `.env` del compose legacy.
+- El sync de QA queda manual hasta reemplazar sus placeholders.
 
 ## Fuera de alcance
 

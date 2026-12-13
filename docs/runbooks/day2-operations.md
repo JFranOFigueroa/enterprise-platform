@@ -311,7 +311,10 @@ kubectl apply -f new-secret.yaml -n apps-dev
 
 ---
 
-## 12. Actualizar JAVA_OPTS
+## 12. Actualizar JAVA_OPTS (legacy)
+
+> Aplica al backend WildFly anterior. En IUMBIT 2.x el tuning JVM se define por
+> servicio en `environments/<env>/values.yaml`.
 
 ### Situación
 - Backend (WildFly) usa mucha memoria o tiene OOMKilled

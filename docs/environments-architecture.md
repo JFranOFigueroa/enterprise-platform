@@ -1,7 +1,7 @@
 # Environments Architecture
 
 > Gestión de ambientes en Enterprise Platform.
-> Última actualización: 2026-12-07
+> Última actualización: 2026-12-12
 
 ## Propósito
 
@@ -13,12 +13,12 @@ charts, `app_vars` ni secretos de aplicación.
 
 ## Modelo de ambientes
 
-| Ambiente | Propósito | Values del app repo | Namespace | Perfil de plataforma |
-|----------|-----------|---------------------|-----------|----------------------|
-| `dev-local` | Desarrollo local | `environments/dev/values.yaml` | `apps-<app>-dev` | `local-lab` |
-| `dev` | Desarrollo integrado | `environments/dev/values.yaml` | `apps-<app>-dev` | `onprem-*` |
-| `qa` | QA / pruebas | `environments/qa/values.yaml` | `apps-<app>-qa` | `onprem-*` |
-| `prod` | Producción | `environments/prod/values.yaml` | `apps-<app>-prod` | `onprem-*` |
+| Ambiente | Propósito | Branch | Values del app repo | Namespace | Perfil de plataforma |
+|----------|-----------|--------|---------------------|-----------|----------------------|
+| `dev-local` | Desarrollo local | `dev` | `environments/dev/values.yaml` | `apps-<app>-dev` | `local-lab` |
+| `dev` | Desarrollo integrado | `dev` | `environments/dev/values.yaml` | `apps-<app>-dev` | `onprem-*` |
+| `qa` | QA / pruebas | `qa` | `environments/qa/values.yaml` | `apps-<app>-qa` | `onprem-*` |
+| `prod` | Producción | `main` | `environments/prod/values.yaml` | `apps-<app>-prod` | `onprem-*` |
 
 El ambiente objetivo se deriva del perfil de plataforma:
 
@@ -49,6 +49,19 @@ La matriz de ApplicationSet debe generar una Application por ambiente:
 declarar una segunda source con `ref: values` para que `$values` apunte a su
 raíz; el values no vive debajo de `chart/`.
 
+Cada elemento de la matriz declara `revision` y `namespace`. Ambas sources usan
+`targetRevision: "{{ .revision }}"`, de modo que el chart y los values salen de
+la misma rama del ambiente:
+
+| Elemento | `revision` | `namespace` | Sync |
+|----------|------------|-------------|------|
+| `dev` | `dev` | `apps-<app>-dev` | automated |
+| `qa` | `qa` | `apps-<app>-qa` | manual |
+| `prod` | `main` | `apps-<app>-prod` | manual |
+
+La promoción es `dev -> qa -> main` mediante PR. Jenkins actualiza tags de imagen
+directamente en `dev`; los cambios de `qa`/`prod` pasan por pull request.
+
 ### 2. Registro en la plataforma
 
 La plataforma solo guarda `applications/registry/apps/<app>.yaml`:
@@ -70,10 +83,10 @@ por ambiente y sus namespaces.
 - No existe `applications/<app>/app_vars/` en la plataforma.
 - Producción usa SealedSecrets dentro del app repo. El SealedSecret se commitea
   sellado y el Secret destino nunca se versiona.
-- `dev-local`, `dev` y `qa` pueden usar `values-<env>-secrets.yaml` ignorado por
-  Git, o SealedSecrets si el ambiente lo requiere.
-- El `ARGOCD_TOKEN` de TPS y los tokens de repositorios privados pertenecen al
-  app repo, no a la plataforma.
+- `dev-local` y `dev` usan Secret plano con valores locales. `qa` usa
+  placeholders que deben reemplazarse o sellarse antes de habilitar su sync.
+- Los tokens de repositorios privados pertenecen al app repo, no a la plataforma.
+- No se reutilizan credenciales de los compose legacy de IUMBIT.
 
 ### 4. Parámetros que nunca cambian por ambiente
 
@@ -104,19 +117,22 @@ Los ApplicationSets de apps usan el generador `clusters` con selector
 `argocd.argoproj.io/secret-type: cluster`. No se hardcodean servidores. Registrar
 un cluster en ArgoCD lo incorpora a la matriz de todos los ApplicationSets.
 
-## Multi-tenant (ADR-0005)
+## Multi-tenant (ADR-0005) - legacy
 
-- El ApplicationSet de tenants vive en el app repo de IUMBIT:
-  `gitops/tenants-applicationset.yaml` (`iumbit-tenants`).
+El flujo multi-tenant no forma parte del refactor actual de IUMBIT.
+
+- El ApplicationSet de tenants fue archivado en
+  `enterprise-platform-iumbit/legacy/multi-tenant/tenants-applicationset.yaml`
+  y no se despliega.
+- El chart IUMBIT 2.x no soporta el contrato de values por tenant.
+- El TPS sigue registrado en la plataforma, pero es incompatible con el chart
+  nuevo hasta que se rediseñe. No habilitar tenants nuevos.
 - La plataforma ya no mantiene `tenant-apps.yaml` ni `quotas-app.yaml`.
-- El TPS es el único escritor de `enterprise-platform-tenants`.
-- Los tenants usan `tenant-<slug>` y SealedSecrets con scope `strict`; el
-  SealedSecret debe llamarse igual que el Secret destino.
 
 ## Referencias
 
 - [Platform Topology](architecture/platform-topology.md)
 - [App repository contract](architecture/app-repository-contract.md)
 - [Deployment Guide](deployment-guide.md)
-- [Tenant Provisioning Runbook](runbooks/tenant-provisioning.md)
+- [Tenant Provisioning Runbook (legacy)](runbooks/tenant-provisioning.md)
 - [ADR-0009](ADR/ADR-0009-app-repository-boundary.md)

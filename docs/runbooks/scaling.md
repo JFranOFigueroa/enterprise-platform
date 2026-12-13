@@ -307,7 +307,10 @@ kubectl get priorityclasses
 
 ## Recomendaciones
 
-### Backend (Producción)
+### Backend (Producción, legacy)
+> Aplica al backend WildFly anterior. En IUMBIT 2.x los backends, gateway y
+> frontends se escalan por componente en `environments/<env>/values.yaml`.
+
 - **Mínimo**: 1 réplica (HPA controla)
 - **Máximo**: 3 réplicas (protege VPS: 4 CPU / 6GB RAM)
 - **CPU**: Escalar cuando > 80%

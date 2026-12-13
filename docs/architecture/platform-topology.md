@@ -41,11 +41,15 @@ Application namespaces are created by the app charts, not by platform policy:
 | `apps-iumbit-<env>` | `enterprise-platform-iumbit` |
 | `apps-atom-<env>` | `enterprise-platform-atom` |
 | `apps-tenant-provisioning-<env>` | `enterprise-platform-tenant-provisioning` |
-| `tenant-<slug>` | IUMBIT tenant ApplicationSet |
 
 Each app chart owns `Namespace`, `ResourceQuota` and `LimitRange` for its
 environment namespaces. The platform no longer applies namespace-level quotas
-for business applications.
+for business applications. The `tenant-<slug>` namespaces belong to the archived
+multi-tenant flow and are not created by the current IUMBIT chart.
+
+IUMBIT 2.x has one namespace per environment and deploys PostgreSQL, Kafka,
+Liquibase, three backends, the API gateway, three frontends and the edge proxy
+inside that namespace.
 
 ### Platform namespaces
 
@@ -66,6 +70,10 @@ bundled `rke2-ingress-nginx` in `kube-system` with `hostPort` 80/443. The
 obsolete `platform/ingress/nginx-values.yaml` was removed: deploying a second
 NGINX Ingress controller would have fought the bundled one for the same ports
 and produced duplicate, conflicting `IngressClass` objects.
+
+IUMBIT 2.x adds an application-level `edge` proxy behind the platform Ingress.
+The Ingress sends all paths to `iumbit-edge`; the edge proxy splits `/`,
+`/core/`, `/checkit/`, `/api/`, `/docs/` and `/actuator/` to the correct service.
 
 ## Cluster-scoped Resources
 
@@ -116,4 +124,5 @@ Platform services NEVER mix with business applications. The `platform-*`
 namespace prefix and the `apps-*` prefix exist to make violations visible in a
 namespace listing; the platform ApplicationSet is scoped to `platform-*` plus
 `cert-manager`, `kube-system` and `gitops`, and application charts are scoped to
-`apps-*`, `tenant-*`.
+`apps-*`. The `tenant-*` prefix is legacy and is not used by the current IUMBIT
+chart.

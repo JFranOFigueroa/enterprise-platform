@@ -30,7 +30,9 @@ gitops/
   applicationset.yaml
 ```
 
-For IUMBIT, `gitops/tenants-applicationset.yaml` is also owned by the app repo.
+For IUMBIT the environment ApplicationSet is branch-scoped: `main` deploys prod,
+`qa` deploys qa and `dev` deploys dev. Both the chart source and the `ref: values`
+source use the environment branch as `targetRevision`.
 
 The per-environment ApplicationSet must use a two-source template: one source
 with `ref: values` points at the repository root, and the chart source uses
@@ -64,6 +66,18 @@ Production values that use `secrets.sealed: true` must contain real
 valid base64 and keep the production Application `Degraded` by design until an
 operator seals the credentials.
 
+## Branch model
+
+| Branch | Environment | Values file | Sync |
+|--------|-------------|-------------|------|
+| `main` | prod | `environments/prod/values.yaml` | manual |
+| `qa` | qa | `environments/qa/values.yaml` | manual |
+| `dev` | dev | `environments/dev/values.yaml` | automated |
+
+Promote chart and values changes `dev -> qa -> main` through reviewed pull
+requests. Jenkins may update image tags directly on `dev`; `qa` and `prod` are
+updated by pull request.
+
 ## Ownership rules
 
 | Resource | Owner |
@@ -72,7 +86,7 @@ operator seals the credentials.
 | Namespace `apps-<app>-<env>` | app chart |
 | ResourceQuota and LimitRange | app chart |
 | Environment `ApplicationSet` and `<app>-<env>` Applications | app repository |
-| Tenant ApplicationSet and tenant Applications | IUMBIT app repository |
+| Legacy tenant ApplicationSet | IUMBIT app repository `legacy/multi-tenant/`, not deployed |
 | App secrets | app repository (`SealedSecret` in production) |
 | App repository credential | platform onboarding, when the repo is private |
 | App registry entry | platform repository |

@@ -1,8 +1,8 @@
 # Enterprise Platform - Diagrama de Operación
 
-> Vista general (basta, sin detalle excesivo) de la plataforma **ya desplegada**:
-> cómo opera, su estructura, los servicios desplegados y la capacidad de
-> aprovisionamiento automático de stacks IUMBIT por tenant (ADR-0005).
+> Vista general de la plataforma desplegada: cómo opera, su estructura y los
+> servicios compartidos. El flujo multi-tenant de IUMBIT (ADR-0005) queda como
+> legado y no forma parte del refactor actual.
 >
 > Complementa a `platform-topology.md` (layout de namespaces) y
 > `platform-architecture.md` (visión de arquitectura).
@@ -15,7 +15,7 @@
 flowchart TB
   subgraph SRC["Fuentes de verdad (Git)"]
     G1["enterprise-platform<br/>plataforma + registro de apps"]
-    G2["enterprise-platform-tenants<br/>tenants/*"]
+    G2["enterprise-platform-tenants<br/>legacy, no desplegado"]
     G3["app repos<br/>iumbit · atom · tenant-provisioning"]
   end
 
@@ -40,12 +40,12 @@ flowchart TB
     end
 
     subgraph APPS["Aplicaciones de negocio"]
-      IUM["IUMBIT<br/>ns apps-iumbit-prod / apps-iumbit-dev<br/>frontend · backend WildFly · PostgreSQL · Liquibase"]
+      IUM["IUMBIT 2.x<br/>ns apps-iumbit-dev / qa / prod<br/>edge · 3 frontends · gateway<br/>3 backends · PostgreSQL · Kafka · Liquibase"]
       ATOM["ATOM<br/>ns apps-atom-prod"]
       TPS["Tenant Provisioning Service<br/>ns apps-tenant-provisioning-prod"]
     end
 
-    subgraph TEN["Tenants (stack IUMBIT aislado)"]
+    subgraph TEN["Tenants legacy (no desplegados)"]
       T1["tenant-acme<br/>ns tenant-acme"]
       T2["tenant-beta<br/>ns tenant-beta"]
     end
@@ -58,19 +58,16 @@ flowchart TB
   AS --> IUM
   AS --> ATOM
   AS --> TPS
-  AS -->|genera 1 Application por tenant| TEN
-  G2 -->|git generator| AS
-  TPS -.->|commit values + secrets sellados| G2
-  TPS -.->|trigger sync| ARGO
 
   CM -.->|emite TLS| ING
   ING -->|expone| IUM
   ING -->|expone| ATOM
   MON -.->|métricas/alertas| APPS
   LOG -.->|recolecta logs| APPS
-  SEC -.->|desencripta SealedSecret| TEN
+  SEC -.->|desencripta SealedSecret| APPS
   POL -.->|protege recursos| APPS
   ST -.->|persistencia| IUM
+  G2 -.->|archivado| TEN
 ```
 
 **Cómo opera:** Git es la única fuente de verdad. Ansible sólo hace el bootstrap
@@ -81,34 +78,46 @@ monitoring/logging observan todo; las políticas protegen recursos.
 
 ---
 
-## 2. Agregado: aprovisionamiento de nuevos stacks IUMBIT
+## 2. Flujo IUMBIT 2.x
 
 ```mermaid
 sequenceDiagram
-  participant CLIENTE as IUMI / Cliente
-  participant TPS as Tenant Provisioning Service
-  participant SEAL as sealed-secrets (kubeseal)
-  participant GIT as Repo enterprise-platform-tenants
-  participant AS as tenants-applicationset (app repo IUMBIT)
-  participant K8S as Clúster (ns tenant-<slug>)
+  participant USR as Usuario
+  participant ING as Ingress NGINX
+  participant EDGE as iumbit-edge
+  participant SHELL as shell-web
+  participant CORE as mf-core-web
+  participant CHECKIT as mf-checkit-web
+  participant GW as api-gateway
+  participant IAM as IAM Auth
+  participant BC as backend-core
+  participant BCH as backend-checkit
+  participant PG as PostgreSQL
+  participant KAFKA as Kafka
 
-  CLIENTE->>TPS: POST /api/v1/tenants {tenantId}
-  TPS->>TPS: valida solicitud + genera values.yaml del tenant
-  TPS->>SEAL: sella credenciales (SealedSecret)
-  TPS->>GIT: commit/push tenants/<slug>/
-  TPS->>AS: hard-refresh + trigger sync
-  AS->>K8S: crea Application tenant-<slug> → stack IUMBIT
-  Note over K8S: frontend + backend + PostgreSQL + Liquibase<br/>release <slug>-iumbit
-  K8S-->>TPS: sync / health
-  TPS-->>CLIENTE: 202 + estado del tenant
+  USR->>ING: https://bta.iumbit.com.mx/
+  ING->>EDGE: /
+  EDGE->>SHELL: /
+  EDGE->>CORE: /core/
+  EDGE->>CHECKIT: /checkit/
+  EDGE->>GW: /api/ · /docs/ · /actuator/
+  GW->>IAM: autenticación
+  GW->>BC: API core
+  GW->>BCH: API check-it
+  BC->>PG: iumbit_core
+  BCH->>PG: iumbit_checkit
+  IAM->>PG: iumbit_auth
+  BC->>KAFKA: eventos
+  BCH->>KAFKA: eventos
 ```
 
-**La capacidad clave:** el TPS convierte una petición HTTP en un **stack IUMBIT
-completo y aislado** (namespace `tenant-<slug>`, release `<slug>-iumbit`) sin
-intervención humana. Reutiliza el chart IUMBIT publicado por el app repo de
-IUMBIT mediante `gitops/tenants-applicationset.yaml` del app repo de IUMBIT, que
-observa el repo de tenants y genera una Application por cada carpeta
-`tenants/*`. Los secretos de cada tenant viajan cifrados como `SealedSecret`.
+El edge proxy es el único backend del Ingress de la aplicación. Mantiene el
+routing por path y evita exponer cada microfrontend o backend por separado.
+
+**Multi-tenant legado:** el TPS y `enterprise-platform-tenants` siguen en el
+repositorio, pero el chart IUMBIT 2.x no implementa el contrato de values por
+tenant. El ApplicationSet de tenants está archivado en
+`enterprise-platform-iumbit/legacy/multi-tenant/` y no se despliega.
 
 ---
 
@@ -118,5 +127,5 @@ observa el repo de tenants y genera una Application por cada carpeta
 |--------|--------|------------|
 | `gitops` | Motor GitOps (ArgoCD + ApplicationSets) | ns `gitops` |
 | Shared services | Certificados, monitoreo, logs, storage, seguridad, políticas | ns `platform-*`, `cert-manager`, `local-path-storage`, `kube-system` |
-| Apps de negocio | IUMBIT, ATOM, TPS | ns `apps-<app>-<env>` |
-| Tenants | N copias aisladas de IUMBIT | ns `tenant-<slug>` |
+| Apps de negocio | IUMBIT 2.x, ATOM, TPS | ns `apps-<app>-<env>` |
+| Tenants legacy | Flujo archivado, no desplegado | ns `tenant-<slug>` (histórico) |

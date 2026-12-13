@@ -1,8 +1,11 @@
-# Urgent Fixes Checklist — IUMBIT + Platform
+# Urgent Fixes Checklist — IUMBIT + Platform (histórico)
 
 > **Fecha:** 2026-07-28
-> **Estado:** Pendiente
+> **Estado:** Histórico. El chart IUMBIT 2.x reemplazó estos templates.
 > **Prioridad:** URGENTE — Comprometen ejecución correcta y principios de plataforma
+
+> Las referencias a `chart/templates/backend/` y WildFly aplican al stack
+> monolítico anterior. No usar como checklist del chart 2.x.
 
 ---
 

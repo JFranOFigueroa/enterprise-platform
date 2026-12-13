@@ -369,15 +369,17 @@ Reglas de oro:
 
 Los servicios de plataforma (Grafana, Prometheus, Alertmanager, Loki) se exponen via NGINX Ingress Controller, desplegado como parte del RKE2 cluster.
 
-#### ConfigMap de la Aplicación (IUMBIT)
+#### ConfigMaps de la Aplicación (IUMBIT 2.x)
 
-**Archivo:** `enterprise-platform-iumbit/chart/templates/configmap.yaml`
+**Archivo:** `enterprise-platform-iumbit/chart/templates/configmaps.yaml`
 
-| Variable | Valor | Propósito |
-|----------|-------|-----------|
-| `JAVA_OPTS` | `-Xms256m -Xmx512m -XX:MetaspaceSize=128m -XX:MaxMetaspaceSize=256m` | Tuning JVM para WildFly backend |
+El chart IUMBIT 2.x genera ocho ConfigMaps: base de datos, Kafka, IAM Auth,
+Backend Core, Backend Checkit, API Gateway, frontends y edge proxy. Los valores
+por ambiente viven en `environments/<env>/values.yaml`.
 
-El ConfigMap se sincroniza automáticamente via ArgoCD. Al cambiar `JAVA_OPTS`, el pod reinicia y aplica la nueva configuración JVM.
+El edge proxy usa un ConfigMap con `default.conf`; el Ingress sólo enruta al
+Service `iumbit-edge`. Al cambiar un ConfigMap, ArgoCD actualiza el recurso y los
+pods que lo consumen reinician según el checksum annotation.
 
 #### Flujo de Tráfico
 
@@ -514,11 +516,16 @@ Cada app repo define su `Namespace` (`apps-<app>-<env>`), `ResourceQuota` y
 no incluye `quotas-app`, `resource-quotas.yaml` ni el namespace `apps-production`
 compartido.
 
-## Multi-Tenant (ADR-0005)
+## Multi-Tenant (ADR-0005) - legacy
+
+> El flujo multi-tenant no forma parte del refactor IUMBIT 2.x. El
+> ApplicationSet fue archivado en `legacy/multi-tenant/` y no se despliega. El
+> chart nuevo no implementa el contrato de values por tenant. Las secciones
+> siguientes se conservan como referencia histórica.
 
 Aprovisionamiento automático de tenants de IUMBIT vía GitOps: IUMI → TPS → Git → Argo CD → Kubernetes.
 
-### 15.1 ApplicationSet de tenants (`enterprise-platform-iumbit/gitops/tenants-applicationset.yaml`)
+### 15.1 ApplicationSet de tenants (`enterprise-platform-iumbit/legacy/multi-tenant/tenants-applicationset.yaml`)
 
 Genera una `Application` por cada directorio `tenants/*` del repositorio `enterprise-platform-tenants`:
 

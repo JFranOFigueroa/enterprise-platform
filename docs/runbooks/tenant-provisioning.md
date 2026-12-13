@@ -1,4 +1,8 @@
-# Runbook: Tenant Provisioning Service (TPS) y Multi-Tenant
+# Runbook: Tenant Provisioning Service (TPS) y Multi-Tenant - LEGACY
+
+> **No usar con IUMBIT 2.x.** El ApplicationSet de tenants está archivado, el
+> chart nuevo no soporta values por tenant y este flujo no se despliega. Se
+> conserva como referencia histórica.
 
 > Operación del aprovisionamiento automático de tenants (ADR-0005): IUMI → TPS → Git → Argo CD.
 
@@ -33,7 +37,7 @@ IUMI SaaS ──POST /api/v1/tenants──► TPS (FastAPI)
 
 | Componente | Ubicación en repo | Notas |
 |------------|-------------------|-------|
-| ApplicationSet tenants | `enterprise-platform-iumbit/gitops/tenants-applicationset.yaml` (`iumbit-tenants`) | Genera `tenant-<slug>` por directorio `tenants/*` |
+| ApplicationSet tenants (legacy) | `enterprise-platform-iumbit/legacy/multi-tenant/tenants-applicationset.yaml` (`iumbit-tenants`) | Archivado; no se despliega |
 | SealedSecrets values | `platform/security/sealed-secrets-values.yaml` | Controller en ns `platform-sealed-secrets` |
 | Chart TPS | `enterprise-platform-tenant-provisioning/chart/` | Deployment + RBAC + ConfigMap + Secret (solo define el servicio) |
 | Código TPS | `/home/pacs/TPS-BUILDS/tenant-provisioning-source/` | FastAPI; build manual con `build.sh` → imagen `nitesoftmx/tenant-provisioning:<tag>` |
@@ -217,6 +221,6 @@ kubectl -n gitops patch app tenant-acme --type merge \
 
 - ADR-0005: `ADR/ADR-0005 – Arquitectura de Aprovisionamiento Automático Multi-Tenant mediante GitOps.md`
 - Template de values por tenant: `tools/templates/tenant-values.yaml.example`
-- ApplicationSet: `enterprise-platform-iumbit/gitops/tenants-applicationset.yaml`
+- ApplicationSet (legacy, archivado): `enterprise-platform-iumbit/legacy/multi-tenant/tenants-applicationset.yaml`
 - Chart TPS: `enterprise-platform-tenant-provisioning/chart/`
 - Deployment model: `docs/context.md` (sección 7)

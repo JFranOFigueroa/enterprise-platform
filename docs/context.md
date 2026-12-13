@@ -7,7 +7,11 @@
 >
 > La deuda de seguridad conocida, incluidos tokens y PAT que no se rotaron en la
 > limpieza de 2026-11-18, está en [security-debt.md](security-debt.md).
-> Última actualización: 2026-11-18
+> Última actualización: 2026-12-12
+>
+> **Nota:** desde 2026-12-12 el stack vigente de IUMBIT es el chart 2.x (edge,
+> 3 frontends, gateway, 3 backends, PostgreSQL, Kafka y Liquibase). El detalle
+> histórico de WildFly/NGINX y del flujo multi-tenant se conserva como legado.
 
 ---
 
@@ -25,7 +29,7 @@ Enterprise Platform es una **plataforma de ingeniería cloud-agnostic** capaz de
 enterprise-platform/
 ├── ADR/                    # Architecture Decision Records (0001-0006)
 ├── applications/           # Aplicaciones que consumen la plataforma
-│   ├── iumbit/             # Chart IUMBIT (reutilizable por tenant)
+│   ├── iumbit/             # Chart IUMBIT 2.x (stack de 13 servicios)
 │   ├── atom/               # App ATOM (producción)
 │   └── tenant-provisioning/ # TPS multi-tenant (solo chart; código en /home/pacs/TPS-BUILDS)
 ├── automation/             # Ansible: inventarios, playbooks, roles
