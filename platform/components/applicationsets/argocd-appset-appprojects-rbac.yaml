@@ -1,0 +1,41 @@
+# ArgoCD ApplicationSet controller needs to list/watch AppProjects to evaluate
+# the enterprise-apps project. The argo-cd 7.3.0 chart only grants `get` on
+# appprojects, which leaves the controller in a reconcile loop:
+#   cannot list resource "appprojects" ... in the namespace "gitops"
+#
+# Keep this as a separate Role/RoleBinding so it does not fight the Helm-managed
+# argocd-applicationset-controller Role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-applicationset-appprojects
+  namespace: gitops
+  labels:
+    app.kubernetes.io/part-of: enterprise-platform
+    platform.enterprise/managed-by: app-of-platform
+rules:
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - appprojects
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-applicationset-appprojects
+  namespace: gitops
+  labels:
+    app.kubernetes.io/part-of: enterprise-platform
+    platform.enterprise/managed-by: app-of-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-applicationset-appprojects
+subjects:
+  - kind: ServiceAccount
+    name: argocd-applicationset-controller
+    namespace: gitops
